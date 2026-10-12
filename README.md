@@ -270,7 +270,7 @@ npx --yes mcp-pin@0.3.0 digest           # the week, in one screen
 
 **`mcp-pin share`** writes three files into `./mcp-pin-share/` (or `--out <folder>`): a 1200x630 PNG card, the same card as SVG, and a Markdown snippet. The card says what changed: the server, each changed tool, and its labels (`New field: context`, `New instruction to the model`), with the date it was caught. It never repeats the changed text, because that text is what an attacker wrote.
 
-- **Nothing is uploaded.** There is no network code in `share`. It reads the local log and pins and writes three new files; it never changes the store, never overwrites a file (a second card gets `-2`), and will not write through a symbolic link.
+- **Nothing is uploaded.** There is no network code in `share`. It reads the local log and pins and writes three new files; it never changes the store, never overwrites a file (a second card gets `-2`), never follows a link at a file name, and refuses an output folder that is a symbolic link.
 - **Private servers.** `--redact` leaves out the server name and id. `--redact-tools` also replaces tool and field names with `tool 1` and generic labels such as `New input field`.
 - **Only what your log says.** It reads the most recent block (or `share <id>` for one server) from `~/.mcp-pin/log.ndjson`, and refuses to make a card if that log does not verify. After `approve`, it still labels the change from the versions the log recorded. For a change caught mid-session the log has names only, so the card lists names.
 - **No real catch yet?** `mcp-pin share --demo` makes the card from the bundled demo server. It is marked DEMO, so it cannot pass for a real one.

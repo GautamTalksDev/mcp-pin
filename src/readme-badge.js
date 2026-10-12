@@ -113,6 +113,8 @@ function workflow({ lock = 'mcp-pin.lock', config = '.mcp.json', branch = 'main'
     '# Written by mcp-pin badge --ci. Checks every local MCP server in ' + config + ' against',
     '# ' + lock + ' and fails when one no longer matches what the project approved.',
     '# Servers change without a commit to this repository, so it also runs daily.',
+    '# Like any CI check, it starts the servers the checked-out config names: on a pull request',
+    '# from a fork that is the config in that pull request, run with a read-only token; no secrets are passed to it.',
     '# The README badge for this workflow shows the result of its latest run.',
     'name: mcp-pin lock check',
     'on:',
