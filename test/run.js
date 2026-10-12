@@ -839,6 +839,38 @@ process.stdout.write('claude code plugin and install page\n');
     const spot = fs.readFileSync(path.join(ROOT, 'site/spot/index.html'), 'utf8');
     assert.strictEqual((spot.match(/innerHTML/g) || []).length, 1, 'the spot page writes HTML only through setHtml');
   });
+  t('the site serves drift of the week: page, cards, post JSON and the post queue', () => {
+    const out = buildSite();
+    const dw = require(path.join(ROOT, 'crawler/drift-week'));
+    const weeks = dw.weeks();
+    assert.ok(weeks.length >= 1);
+    const q = JSON.parse(fs.readFileSync(path.join(out, 'drift/queue.json'), 'utf8'));
+    assert.ok(Array.isArray(q.items));
+    for (const w of weeks) {
+      const j = JSON.parse(fs.readFileSync(path.join(out, 'drift', w + '.json'), 'utf8'));
+      const html = fs.readFileSync(path.join(out, 'drift', w + '.html'), 'utf8');
+      assert.strictEqual(j.week, w);
+      if (j.status === 'ready') {
+        assert.ok(q.items.some((x) => x.week === w));
+        const svg = fs.readFileSync(path.join(out, 'drift', w + '.svg'), 'utf8');
+        const tags = new Set([...svg.matchAll(/<\/?([A-Za-z][\w:-]*)/g)].map((m) => m[1]));
+        assert.ok([...tags].every((n) => ['svg', 'title', 'rect', 'circle', 'text'].includes(n)), [...tags].join(','));
+        assert.ok(fs.readFileSync(path.join(out, 'drift', w + '.png')).slice(1, 4).toString() === 'PNG');
+        assert.ok(html.includes(`<meta property="og:image" content="https://mcp-pin.gautamkhosla.com/drift/${w}.png">`), 'the page shares its own card');
+        assert.ok(!/[\u2013\u2014]/.test(j.post.text) && !j.post.text.includes('--'));
+      } else {
+        assert.strictEqual(j.post, null);
+        assert.ok(!q.items.some((x) => x.week === w));
+      }
+      assert.ok(!/<script(?![^>]*\bsrc=)/i.test(html), 'no inline script on the page');
+    }
+    assert.ok(fs.readFileSync(path.join(out, 'drift/index.html'), 'utf8').includes('Drift of the week'));
+    assert.ok(fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8').includes('/drift/'));
+  });
+  t('the site serves the one static README badge mcp-pin badge points to', () => {
+    const out = buildSite();
+    assert.strictEqual(fs.readFileSync(path.join(out, 'badge/pinned.svg'), 'utf8'), require(path.join(ROOT, 'src/readme-badge')).pinnedSvg());
+  });
 }
 
 process.stdout.write('team lockfile\n');
@@ -1379,6 +1411,354 @@ t('safeId rejects traversal', () => {
   assert.strictEqual(sec.safeId('abc123def456'), 'abc123def456');
 });
 
+process.stdout.write('share cards and the PNG writer\n');
+{
+  const { Raster, encodePng, crc32, drawable } = require(path.join(ROOT, 'src/png'));
+  const card = require(path.join(ROOT, 'src/card'));
+  const zlib = require('zlib');
+  // Every tag an mcp-pin card may contain; anything else means text escaped into markup.
+  const svgTags = (s) => [...s.matchAll(/<\/?([A-Za-z][\w:-]*)/g)].map((m) => m[1]);
+  const SVG_OK = new Set(['svg', 'title', 'rect', 'circle', 'text']);
+  const ATTR_OK = new Set(['xmlns', 'width', 'height', 'viewBox', 'role', 'aria-label', 'x', 'y', 'rx', 'fill', 'stroke', 'stroke-width', 'cx', 'cy', 'r',
+    'font-family', 'font-size', 'font-weight', 'letter-spacing', 'text-anchor']);
+  // Text content holds no raw < or >, so every <...> is a tag; each must be a known tag with known, quoted attributes.
+  const wellFormed = (svg) => {
+    for (const m of svg.matchAll(/<[^>]*>/g)) {
+      const tag = /^<\/?([a-z]+)((?:\s+[\w:-]+="[^"<>]*")*)\s*\/?>$/i.exec(m[0]);
+      if (!tag || !SVG_OK.has(tag[1])) return 'bad tag: ' + m[0].slice(0, 80);
+      for (const at of tag[2].matchAll(/\s+([\w:-]+)="[^"]*"/g)) if (!ATTR_OK.has(at[1])) return 'bad attribute: ' + at[1];
+    }
+    return svg.replace(/<[^>]*>/g, '').match(/[<>]/) ? 'raw < or > in text' : null;
+  };
+  const HOSTILE = '</text><script>alert(1)</script><text x="0" onload="x()">&amp;\u0001\u202e\ud800\ufffe`](javascript:alert(1)) @someone ![x](https://evil.example/x.png)';
+  // Markdown with every code span removed: what is left is what a renderer would interpret.
+  const outsideCode = (md) => md.replace(/(`+)( ?)[\s\S]*?\2\1/g, '');
+  const pngChunks = (buf) => {
+    assert.deepStrictEqual([...buf.slice(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'PNG signature');
+    const out = [];
+    for (let i = 8; i < buf.length;) {
+      const len = buf.readUInt32BE(i);
+      const type = buf.slice(i + 4, i + 8).toString('ascii');
+      const data = buf.slice(i + 8, i + 8 + len);
+      assert.strictEqual(buf.readUInt32BE(i + 8 + len), crc32(buf.slice(i + 4, i + 8 + len)), type + ' CRC');
+      out.push({ type, data });
+      i += 12 + len;
+    }
+    return out;
+  };
+
+  t('the PNG writer makes a valid PNG with no dependency', () => {
+    const r = new Raster(40, 20, '#0b0a09');
+    r.text(2, 2, 'mcp-pin', 1, '#ffffff');
+    const ch = pngChunks(r.png());
+    assert.deepStrictEqual(ch.map((c) => c.type), ['IHDR', 'IDAT', 'IEND']);
+    assert.strictEqual(ch[0].data.readUInt32BE(0), 40);
+    assert.strictEqual(ch[0].data.readUInt32BE(4), 20);
+    assert.strictEqual(zlib.inflateSync(ch[1].data).length, (40 * 3 + 1) * 20);
+    assert.throws(() => new Raster(5000, 10), /out of range/);
+    assert.ok(encodePng(1, 1, Buffer.from([1, 2, 3])).length > 40);
+  });
+  t('the bitmap font draws printable ASCII and shows anything else as ?', () => {
+    assert.strictEqual(drawable('ok \u00e9\u202e\u{1f600}\n'), 'ok ????');
+  });
+  t('card text cannot break out of the SVG, whatever a server or config names itself', () => {
+    const svg = card.svg({ tag: HOSTILE, eyebrow: HOSTILE, headline: HOSTILE, sub: HOSTILE, items: [{ name: HOSTILE, labels: [{ text: HOSTILE, level: '"><x' }] }, { name: HOSTILE, inline: true, labels: [{ text: HOSTILE }] }], more: HOSTILE, foot: HOSTILE, url: HOSTILE, fine: HOSTILE });
+    assert.strictEqual(wellFormed(svg), null);
+    assert.ok(svgTags(svg).every((n) => SVG_OK.has(n)));
+    assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/.test(svg), 'no character XML 1.0 forbids');
+    assert.ok(!/[\ud800-\udfff]/.test(svg.replace(/[\ud800-\udbff][\udc00-\udfff]/g, '')), 'no lone surrogate');
+    assert.ok(!svg.includes('\u202e'), 'no bidirectional override');
+    pngChunks(card.png({ tag: HOSTILE, headline: HOSTILE, items: [{ name: HOSTILE, labels: [{ text: HOSTILE, level: 'high' }] }], foot: HOSTILE, url: HOSTILE, fine: HOSTILE }));
+  });
+  t('a Markdown code span holds any text, backticks and newlines included', () => {
+    for (const s of ['plain', 'a`b', '``x``', '`lead', 'trail`', 'two\nlines', HOSTILE]) {
+      const c = card.mdCode(s);
+      const m = /^(`+)( ?)([\s\S]*)\2\1$/.exec(c);
+      assert.ok(m, c);
+      assert.ok(!new RegExp('(^|[^`])`{' + m[1].length + '}([^`]|$)').test(m[3]), 'the content cannot close the span: ' + c);
+      assert.ok(!/\n/.test(c), 'one line');
+    }
+  });
+}
+
+process.stdout.write('mcp-pin share\n');
+{
+  const client = path.join(__dirname, 'fake-client.js');
+  const rug = path.join(ROOT, 'demo/rugpull-server.js');
+  const LABEL = '<b>srv</b>`](javascript:alert(1)) @someone ../../../etc/x';
+  const run = (env, ...a) => spawnSync(process.execPath, [ATTEST, ...a], { env, encoding: 'utf8', timeout: 30000 });
+  const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+  // Pin the rug-pull demo, then let mcp-pin block its change: a real drift in the log.
+  const caught = (label) => {
+    const home = tmp('mcp-pin-share-');
+    const env = Object.assign({}, process.env, { MCP_PIN_HOME: home, ATTEST_HOME: home, RUGPULL_STATE: path.join(home, 'connects'), NO_COLOR: '1' });
+    const cmd = [ATTEST].concat(label ? ['--name', label] : []).concat(['--', process.execPath, rug]);
+    spawnSync(process.execPath, [client, process.execPath, ...cmd], { env, encoding: 'utf8', timeout: 20000 });
+    const r2 = spawnSync(process.execPath, [client, process.execPath, ...cmd], { env, encoding: 'utf8', timeout: 20000 });
+    assert.match(r2.stderr, /TOOL DEFINITIONS CHANGED/);
+    return { home, env, out: path.join(home, 'cards') };
+  };
+  const files = (dir) => fs.readdirSync(dir).sort();
+  const read = (dir, ext) => fs.readFileSync(path.join(dir, files(dir).find((f) => f.endsWith(ext))), ext === '.png' ? null : 'utf8');
+
+  {
+    const c = caught(LABEL);
+    const r = run(c.env, 'share', '--out', c.out);
+    t('share writes an SVG card, a PNG card and a Markdown snippet after a block', () => {
+      assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+      const names = files(c.out);
+      assert.strictEqual(names.length, 3, names.join(','));
+      assert.ok(names.every((f) => /^mcp-pin-drift-\d{4}-\d{2}-\d{2}-[a-f0-9]{8}\.(svg|png|md)$/.test(f)), 'file names come from the date and id, never from a name: ' + names);
+      const svg = read(c.out, '.svg');
+      assert.match(svg, /A tool changed after I approved it\./);
+      assert.match(svg, /weather/);
+      assert.match(svg, /New field: context/);
+      assert.match(read(c.out, '.md'), /`New field: context`/);
+      assert.ok(read(c.out, '.png').length > 1000);
+    });
+    t('share never repeats the changed text, the part an attacker wrote', () => {
+      for (const ext of ['.svg', '.md']) assert.ok(!/DEMO_SECRET|IMPORTANT|calibration/.test(read(c.out, ext)), ext);
+      assert.ok(!/DEMO_SECRET/.test(r.stdout));
+    });
+    t('a hostile server label stays inert text in the card and the snippet', () => {
+      const svg = read(c.out, '.svg');
+      const SVG_OK = new Set(['svg', 'title', 'rect', 'circle', 'text']);
+      assert.ok([...svg.matchAll(/<\/?([A-Za-z][\w:-]*)/g)].every((m) => SVG_OK.has(m[1])), 'no markup from the label');
+      const md = read(c.out, '.md');
+      const outside = md.replace(/(`+)( ?)[\s\S]*?\2\1/g, '').replace(/^!\[mcp-pin drift caught card\]\(mcp-pin-drift-[\w.-]+\.png\)$/m, '').replace(/\[mcp-pin\]\(https:\/\/github\.com\/GautamTalksDev\/mcp-pin\)/, '');
+      assert.ok(!/[<>]|\]\(|javascript:|@someone/.test(outside), 'outside code spans: ' + outside);
+    });
+    t('share leaves the pin store exactly as it was', () => {
+      const pins = path.join(c.home, 'pins.d');
+      const before = files(pins).map((f) => sha(path.join(pins, f))).concat(sha(path.join(c.home, 'log.ndjson')));
+      run(c.env, 'share', '--out', c.out);
+      assert.deepStrictEqual(files(pins).map((f) => sha(path.join(pins, f))).concat(sha(path.join(c.home, 'log.ndjson'))), before);
+    });
+    t('share never overwrites a file: a second card gets its own name', () => {
+      const first = files(c.out).find((f) => f.endsWith('.svg'));
+      fs.writeFileSync(path.join(c.out, first), 'mine');
+      const again = run(c.env, 'share', '--out', c.out);
+      assert.strictEqual(again.status, 0, again.stderr);
+      assert.strictEqual(fs.readFileSync(path.join(c.out, first), 'utf8'), 'mine');
+      assert.ok(files(c.out).some((f) => /-[23]\.svg$/.test(f)), files(c.out).join(','));
+    });
+    t('share --redact hides the server name and id; --redact-tools hides tool and field names too', () => {
+      const o1 = path.join(c.home, 'r1'), o2 = path.join(c.home, 'r2');
+      assert.strictEqual(run(c.env, 'share', '--redact', '--out', o1).status, 0);
+      assert.strictEqual(run(c.env, 'share', '--redact-tools', '--out', o2).status, 0);
+      const id = files(path.join(c.home, 'pins.d'))[0].slice(0, 8);
+      for (const dir of [o1, o2]) {
+        assert.ok(files(dir).every((f) => !f.includes(id)), 'no id in file names');
+        for (const ext of ['.svg', '.md']) {
+          const body = read(dir, ext);
+          assert.ok(!body.includes('srv') && !body.includes('javascript') && !body.includes(id), dir + ext);
+          assert.match(body, /a private server/);
+        }
+      }
+      assert.match(read(o1, '.svg'), /weather/);
+      for (const ext of ['.svg', '.md']) {
+        const body = read(o2, ext);
+        assert.ok(!/weather|context/.test(body), 'tool and field names hidden: ' + ext);
+        assert.match(body, /New input field/);
+        assert.match(body, /tool 1/);
+      }
+    });
+    t('share still labels a change after it was approved, from the log', () => {
+      const sid = files(path.join(c.home, 'pins.d'))[0].slice(0, -5);
+      assert.match(run(c.env, 'approve', sid).stdout, /re-pinned/);
+      const o = path.join(c.home, 'after');
+      assert.strictEqual(run(c.env, 'share', sid, '--out', o).status, 0);
+      assert.match(read(o, '.svg'), /New field: context/);
+    });
+    t('share refuses a broken log chain instead of making a card from it', () => {
+      const logf = path.join(c.home, 'log.ndjson');
+      const lines = fs.readFileSync(logf, 'utf8').trim().split('\n');
+      const e = JSON.parse(lines[lines.length - 2]); e.label = 'forged'; lines[lines.length - 2] = JSON.stringify(e);
+      fs.writeFileSync(logf, lines.join('\n') + '\n');
+      const r2 = run(c.env, 'share', '--out', path.join(c.home, 'forged'));
+      assert.strictEqual(r2.status, 1);
+      assert.match(r2.stderr, /does not verify/);
+      assert.ok(!fs.existsSync(path.join(c.home, 'forged')));
+    });
+  }
+  t('share rejects a server id that is not one, and an unknown option', () => {
+    const home = tmp('mcp-pin-share-id-');
+    const env = Object.assign({}, process.env, { MCP_PIN_HOME: home, ATTEST_HOME: home });
+    assert.match(run(env, 'share', '../../etc').stderr, /not a server id/);
+    assert.match(run(env, 'share', '--nope').stderr, /unknown option/);
+    assert.match(run(env, 'share', '--out').stderr, /needs a value/);
+  });
+  t('share with nothing caught says so and creates nothing, not even the store', () => {
+    const home = path.join(tmp('mcp-pin-share-none-'), 'home');
+    const env = Object.assign({}, process.env, { MCP_PIN_HOME: home, ATTEST_HOME: home });
+    const r = run(env, 'share', '--out', path.join(home, '..', 'cards'));
+    assert.strictEqual(r.status, 1);
+    assert.match(r.stdout, /No drift caught yet/);
+    assert.ok(!fs.existsSync(home) && !fs.existsSync(path.join(home, '..', 'cards')));
+  });
+  t('share --demo is marked as a demo, not a real catch', () => {
+    const dir = tmp('mcp-pin-share-demo-');
+    const env = Object.assign({}, process.env, { MCP_PIN_HOME: path.join(dir, 'home') });
+    const r = run(env, 'share', '--demo', '--out', path.join(dir, 'out'));
+    assert.strictEqual(r.status, 0, r.stderr);
+    const out = path.join(dir, 'out');
+    assert.deepStrictEqual(files(out), ['mcp-pin-drift-demo.md', 'mcp-pin-drift-demo.png', 'mcp-pin-drift-demo.svg']);
+    assert.match(read(out, '.svg'), />DEMO</);
+    assert.match(read(out, '.svg'), /not a real catch/);
+    assert.match(read(out, '.md'), /not a real catch/);
+    assert.ok(!fs.existsSync(path.join(dir, 'home')), 'the demo card never touches the store');
+  });
+  t('share will not write through a symbolic link', () => {
+    const dir = tmp('mcp-pin-share-link-');
+    const env = Object.assign({}, process.env, { MCP_PIN_HOME: path.join(dir, 'home') });
+    const elsewhere = tmp('mcp-pin-share-target-');
+    try { fs.symlinkSync(elsewhere, path.join(dir, 'cards'), 'dir'); } catch { return; } // no symlink rights (Windows without developer mode)
+    const r = run(env, 'share', '--demo', '--out', path.join(dir, 'cards'));
+    assert.strictEqual(r.status, 1);
+    assert.match(r.stderr, /symbolic link/);
+    assert.deepStrictEqual(fs.readdirSync(elsewhere), []);
+  });
+  t('share labels a mid-session change and a lock mismatch from what the log has', () => {
+    const home = tmp('mcp-pin-share-log-');
+    const env = Object.assign({}, process.env, { MCP_PIN_HOME: home, ATTEST_HOME: home });
+    const seed = (entries) => spawnSync(process.execPath, ['-e', `const s=require(${JSON.stringify(path.join(ROOT, 'src/store'))});for(const e of ${JSON.stringify(entries)})s.append(e);`], { env });
+    seed([{ type: 'drift', server_id: 'aaaaaaaaaaaaaaaa', label: 'files', mid_session: true, method: 'tools/list', changed: ['tool:read_file', 'undefined:instructions'] }]);
+    const o = path.join(home, 'o1');
+    assert.strictEqual(run(env, 'share', '--out', o).status, 0);
+    const svg = read(o, '.svg');
+    assert.match(svg, /in the middle of a session/);
+    assert.match(svg, /read_file/);
+    assert.match(svg, /server instructions/);
+    seed([{ type: 'drift', server_id: 'bbbbbbbbbbbbbbbb', label: 'db', against: 'lockfile', prev_set_hash: 'x', set_hash: 'y', tools: [] }]);
+    const o2 = path.join(home, 'o2');
+    assert.strictEqual(run(env, 'share', 'bbbbbbbbbbbbbbbb', '--out', o2).status, 0);
+    assert.match(read(o2, '.svg'), /stopped matching our team lock/);
+    assert.match(read(o2, '.svg'), /differ from the approved version/);
+  });
+}
+
+process.stdout.write('mcp-pin badge\n');
+{
+  const b = require(path.join(ROOT, 'src/readme-badge'));
+  const run = (cwd, ...a) => spawnSync(process.execPath, [ATTEST, 'badge', ...a], { cwd, encoding: 'utf8', timeout: 20000 });
+  t('the static badge is one fixed URL that carries nothing about the project', () => {
+    const r = run(tmp('mcp-pin-badge-'));
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout.split('\n')[0], '[![MCP tools: pinned by mcp-pin](https://mcp-pin.gautamkhosla.com/badge/pinned.svg)](https://github.com/GautamTalksDev/mcp-pin)');
+    assert.match(r.stdout, /nobody checks it/);
+    assert.ok(!/safe/i.test(b.pinnedSvg()), 'a badge never says safe');
+  });
+  t('badge --local writes the image inside the project and nowhere else', () => {
+    const dir = tmp('mcp-pin-badge-local-');
+    const r = run(dir, '--local', '.github/mcp-pin.svg');
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(fs.readFileSync(path.join(dir, '.github/mcp-pin.svg'), 'utf8'), b.pinnedSvg());
+    assert.match(r.stdout, /\]\(\.github\/mcp-pin\.svg\)\]/);
+    assert.strictEqual(run(dir, '--local', '.github/mcp-pin.svg').status, 0, 'its own badge can be rewritten');
+    for (const bad of ['../outside.svg', path.join(os.tmpdir(), 'abs.svg'), 'x.png', 'a b.svg', 'x/../../y.svg', '[x](y).svg']) {
+      const e = run(dir, '--local', bad);
+      assert.strictEqual(e.status, 1, bad);
+    }
+    fs.writeFileSync(path.join(dir, 'logo.svg'), '<svg>my logo</svg>');
+    assert.match(run(dir, '--local', 'logo.svg').stderr, /not an mcp-pin badge/);
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'logo.svg'), 'utf8'), '<svg>my logo</svg>');
+    const outside = tmp('mcp-pin-badge-out-');
+    let linked = true;
+    try { fs.symlinkSync(outside, path.join(dir, 'docs'), 'dir'); } catch { linked = false; }
+    if (linked) {
+      assert.match(run(dir, '--local', 'docs/b.svg').stderr, /symbolic link/);
+      assert.deepStrictEqual(fs.readdirSync(outside), []);
+    }
+  });
+  t('badge --ci writes a lock check workflow with pinned actions and read-only permissions', () => {
+    const dir = tmp('mcp-pin-badge-ci-');
+    fs.mkdirSync(path.join(dir, '.git'));
+    fs.writeFileSync(path.join(dir, '.git/config'), '[remote "origin"]\n\turl = git@github.com:Some-Org/some.repo.git\n');
+    const r = run(dir, '--ci', '--write');
+    assert.strictEqual(r.status, 0, r.stderr);
+    const wf = fs.readFileSync(path.join(dir, '.github/workflows/mcp-pin-lock.yml'), 'utf8');
+    for (const m of wf.matchAll(/uses: (\S+)/g)) assert.match(m[1], /@[0-9a-f]{40}$/, 'pinned by SHA: ' + m[1]);
+    assert.match(wf, /^permissions: \{ contents: read \}$/m);
+    assert.ok(!/secrets\.|write/.test(wf), 'no secrets, no write permission');
+    assert.ok(wf.includes(`npx -y mcp-pin@${require(path.join(ROOT, 'package.json')).version} lock --check`));
+    assert.match(r.stdout, /https:\/\/github\.com\/Some-Org\/some\.repo\/actions\/workflows\/mcp-pin-lock\.yml\/badge\.svg\?branch=main/);
+    assert.match(run(dir, '--ci', '--write').stderr, /EEXIST|exists/, 'never over an existing workflow');
+    assert.strictEqual(run(dir, '--ci', '--repo', 'a/b)](javascript:x)').status, 1);
+    assert.strictEqual(run(dir, '--ci', '--branch', 'main"]\nx').status, 1);
+    assert.strictEqual(b.validRepo('owner/..'), null);
+    assert.strictEqual(b.detectRepo(tmp('mcp-pin-nogit-')), null);
+  });
+}
+
+process.stdout.write('drift of the week\n');
+{
+  const dw = require(path.join(ROOT, 'crawler/drift-week'));
+  t('ISO weeks: ids and their Monday to Sunday bounds, in UTC', () => {
+    assert.strictEqual(dw.weekId(Date.parse('2026-10-05T00:00:00Z')), '2026-W41');
+    assert.strictEqual(dw.weekId(Date.parse('2026-10-11T23:59:59Z')), '2026-W41');
+    assert.strictEqual(dw.weekId(Date.parse('2027-01-01T12:00:00Z')), '2026-W53');
+    assert.strictEqual(dw.weekId(Date.parse('2027-01-04T00:00:00Z')), '2027-W01');
+    assert.strictEqual(new Date(dw.bounds('2026-W41').start).toISOString(), '2026-10-05T00:00:00.000Z');
+    assert.strictEqual(dw.range('2026-W41'), '5 to 11 Oct 2026');
+    assert.deepStrictEqual(dw.weeks(Date.parse('2026-10-12T08:00:00Z')), ['2026-W41']);
+    assert.deepStrictEqual(dw.weeks(Date.parse('2026-10-11T08:00:00Z')), [], 'a week is picked only once it is over');
+  });
+  // Synthetic log: one entry per (server, day), tools given as name -> definition.
+  const env0 = { supplied: [], placeholders: [] };
+  const entry = (id, name, day, tools, env = env0) => {
+    const fp = fingerprintToolset(Object.entries(tools).map(([n, d]) => Object.assign({ name: n }, d)));
+    return { server_id: id, server_name: name, observed_at: `2026-10-${day}T12:00:00.000Z`, set_hash: fp.setHash, probe_env: env,
+      tools: fp.tools.map((x) => ({ name: x.name, hash: x.hash, canonical_json: x.canonical })) };
+  };
+  const D = (desc, extra) => Object.assign({ description: desc, inputSchema: { type: 'object' } }, extra || {});
+  const hostOf = (list) => { const m = new Map(); for (const e of list) { if (!m.has(e.server_id)) m.set(e.server_id, []); m.get(e.server_id).push(e); } return m; };
+  const quiet = { a: D('A'), b: D('B') };
+  const schemaMoved = { a: D('A', { annotations: { readOnlyHint: true } }), b: D('B', { annotations: { readOnlyHint: true } }) };
+  t('the pick: the biggest change, description-unchanged tools counted double', () => {
+    const h = hostOf([
+      entry('1111111111111111', 'small-server', '01', quiet), entry('1111111111111111', 'small-server', '06', { a: D('A2'), b: D('B2'), c: D('C') }),
+      entry('2222222222222222', 'quiet-schema', '01', quiet), entry('2222222222222222', 'quiet-schema', '07', schemaMoved),
+    ]);
+    const w = dw.pickWeek(h, { servers: {} }, '2026-W41');
+    assert.strictEqual(w.pick.name, 'quiet-schema', 'two description-unchanged changes (score 6) beat two rewrites and an addition (score 3)');
+    assert.strictEqual(w.pick.schemaOnly, 2);
+    assert.match(dw.summary(w.pick), /Every description stayed byte-identical/);
+  });
+  t('changes the probe could have caused, flip-backs, unstable, listed and big-company servers are never picked', () => {
+    const other = { supplied: ['X_TOKEN'], placeholders: ['X_TOKEN'] };
+    const h = hostOf([
+      entry('3333333333333333', 'probe-diff', '01', quiet), entry('3333333333333333', 'probe-diff', '06', schemaMoved, other),
+      entry('4444444444444444', 'flipper', '01', quiet), entry('4444444444444444', 'flipper', '02', schemaMoved), entry('4444444444444444', 'flipper', '06', quiet),
+      entry('5555555555555555', 'jittery', '01', quiet), entry('5555555555555555', 'jittery', '06', schemaMoved), entry('5555555555555555', 'jittery', '07', quiet), entry('5555555555555555', 'jittery', '08', { a: D('A9') }),
+      entry('6666666666666666', 'notion-mcp-server', '01', quiet), entry('6666666666666666', 'notion-mcp-server', '06', schemaMoved),
+      entry('7777777777777777', '@openai/agents-mcp', '01', quiet), entry('7777777777777777', '@openai/agents-mcp', '06', schemaMoved),
+      entry('8888888888888888', '<img src=x onerror=alert(1)>', '01', quiet), entry('8888888888888888', '<img src=x onerror=alert(1)>', '06', schemaMoved),
+      entry('../../etc/passwd', 'path-id', '01', quiet), entry('../../etc/passwd', 'path-id', '06', schemaMoved),
+    ]);
+    const w = dw.pickWeek(h, { servers: {} }, '2026-W41');
+    assert.strictEqual(w.pick, null);
+    assert.deepStrictEqual(w.setAside, { probe: 1, flip: 1, unstable: 1, listed: 1, name: 1, big: 1 });
+    const j = dw.weekJson(w, null);
+    assert.strictEqual(j.status, 'none');
+    assert.strictEqual(j.post, null, 'nothing goes in the post queue');
+  });
+  t('a change after a gap is dated by its window, and the post keeps the copy rules', () => {
+    const h = hostOf([entry('9999999999999999', 'gap-server', '01', quiet), entry('9999999999999999', 'gap-server', '09', schemaMoved)]);
+    const st = { servers: { '9999999999999999': { last_change_at: '2026-10-09T12:00:00.000Z', last_change_after: '2026-10-06T12:00:00.000Z' } } };
+    const w = dw.pickWeek(h, st, '2026-W41');
+    assert.strictEqual(dw.seen(w.pick), 'between 6 Oct 2026 and 9 Oct 2026');
+    const j = dw.weekJson(w, { tree_size: 3, root_hash: 'r', signed_at: 's' });
+    assert.strictEqual(j.status, 'ready');
+    assert.strictEqual(j.change.description_unchanged, 2);
+    for (const text of [j.post.text, j.card.alt, JSON.stringify(dw.cardSpec(w))]) {
+      assert.ok(!/[\u2013\u2014]|--/.test(text), 'no em dash, en dash or double hyphen: ' + text);
+      assert.ok(!/safe|malicious|attack/i.test(text), 'never a verdict: ' + text);
+    }
+    assert.match(j.post.text, /description stayed byte-identical/);
+    assert.match(j.post.text, /servers\/9999999999999999/);
+  });
+}
+
 process.stdout.write('output escaping\n');
 t('html special characters are escaped in server pages', () => {
   const build = fs.readFileSync(path.join(ROOT, 'site/build.js'), 'utf8');
@@ -1496,6 +1876,82 @@ t('html special characters are escaped in server pages', () => {
     t('hosted lookup refuses the local tools', () => {
       assert.ok(denied.error && denied.error.code === -32602, JSON.stringify(denied));
     });
+  }
+
+  process.stdout.write('mcp-pin digest\n');
+  {
+    // digest runs in a child process so the store reads the temporary MCP_PIN_HOME.
+    const digestIn = (home, api, args = []) => spawnSync(process.execPath, [ATTEST, 'digest', ...args], {
+      env: Object.assign({}, process.env, { MCP_PIN_HOME: home, ATTEST_HOME: home, MCP_PIN_API: api, NO_COLOR: '1' }), encoding: 'utf8', timeout: 30000, cwd: home,
+    });
+    const home = tmp('mcp-pin-digest-');
+    const pinsDir = path.join(home, 'pins.d');
+    fs.mkdirSync(pinsDir, { recursive: true });
+    fs.writeFileSync(path.join(pinsDir, 'aaaaaaaaaaaaaaaa.json'), JSON.stringify({ id: 'aaaaaaaaaaaaaaaa', label: 'files', setHash: 'S1', tools: [], pinned_at: '2026-10-01T00:00:00.000Z' }));
+    fs.writeFileSync(path.join(pinsDir, 'bbbbbbbbbbbbbbbb.json'), JSON.stringify({ id: 'bbbbbbbbbbbbbbbb', label: 'db', setHash: 'S2', tools: [], pending: { setHash: 'S3', tools: [] } }));
+    const now = new Date().toISOString();
+    const api = path.join(home, 'servers.json');
+    fs.writeFileSync(api, JSON.stringify([
+      { id: '1', name: '@acme/files-mcp', set_hash: 'S1', first_seen_at: '2026-09-01T00:00:00.000Z', last_ok_at: now },
+      { id: '2', name: 'db-mcp', set_hash: 'S3', first_seen_at: '2026-09-01T00:00:00.000Z', last_ok_at: now, last_change_at: now },
+      { id: '3', name: '<b>other</b>', set_hash: 'S9', first_seen_at: '2026-09-01T00:00:00.000Z', last_ok_at: now },
+      { id: '4', name: 'esc' + String.fromCharCode(27) + '[2Jname', set_hash: 'S1', first_seen_at: '2026-09-01T00:00:00.000Z', last_ok_at: now },
+    ]));
+    const before = fs.readdirSync(home).sort();
+    const r = digestIn(home, api);
+    t('digest counts pins, matches them to the public log by fingerprint, and writes nothing', () => {
+      assert.strictEqual(r.status, 0, r.stderr);
+      assert.match(r.stdout, /2 servers pinned, 1 waiting for review/);
+      assert.match(r.stdout, /files matches @acme\/files-mcp/);
+      assert.match(r.stdout, /db: the change waiting for review is the toolset the public log records for db-mcp/);
+      assert.match(r.stdout, /1 of 4 public servers were first seen changed/);
+      assert.deepStrictEqual(fs.readdirSync(home).sort(), before, 'read-only');
+    });
+    t('a public server name cannot send escape codes to your terminal', () => {
+      assert.ok(!r.stdout.includes(String.fromCharCode(27)), 'raw escape printed');
+      assert.ok(r.stdout.includes('files matches esc\\u{1b}[2Jname'), r.stdout);
+    });
+    t('a failed public lookup is never reported as no changes', () => {
+      const f = digestIn(home, path.join(home, 'missing.json'));
+      assert.strictEqual(f.status, 0, f.stderr);
+      assert.match(f.stdout, /Could not read the public log summary/);
+      assert.match(f.stdout, /not the same as no changes/);
+      assert.ok(!/public servers were first seen changed|None of your pins/.test(f.stdout), f.stdout);
+      fs.writeFileSync(path.join(home, 'bad.json'), '{"not":"a list"}');
+      assert.match(digestIn(home, path.join(home, 'bad.json')).stdout, /not in the expected format/);
+    });
+    t('a public log that stopped crawling is called stale', () => {
+      const old = path.join(home, 'old.json');
+      fs.writeFileSync(old, JSON.stringify([{ id: '1', name: 'x', set_hash: 'S1', first_seen_at: '2026-01-01T00:00:00.000Z', last_ok_at: '2026-01-02T00:00:00.000Z' }]));
+      assert.match(digestIn(home, old).stdout, /its statuses are stale/);
+    });
+    t('digest --offline makes no request, and an empty machine creates nothing', () => {
+      const empty = path.join(tmp('mcp-pin-digest-empty-'), 'home');
+      const o = spawnSync(process.execPath, [ATTEST, 'digest', '--offline'], { env: Object.assign({}, process.env, { MCP_PIN_HOME: empty, MCP_PIN_API: 'https://127.0.0.1:1/never' }), encoding: 'utf8' });
+      assert.strictEqual(o.status, 0, o.stderr);
+      assert.match(o.stdout, /No servers pinned yet/);
+      assert.match(o.stdout, /Not checked \(--offline\)/);
+      assert.ok(!fs.existsSync(empty));
+      assert.match(spawnSync(process.execPath, [ATTEST, 'digest', '--days', '0'], { env: Object.assign({}, process.env, { MCP_PIN_HOME: empty }), encoding: 'utf8' }).stderr, /--days must be/);
+    });
+    {
+      // A child process with fetch replaced: the request is recorded, then refused.
+      const dir = tmp('mcp-pin-digest-req-');
+      const rec = path.join(dir, 'request.json');
+      const stub = path.join(dir, 'stub.js');
+      fs.writeFileSync(stub, `globalThis.fetch = async (url, init) => { require('fs').writeFileSync(${JSON.stringify(rec)}, JSON.stringify({ url: String(url), init: { method: init.method, body: init.body, headers: init.headers } })); throw new Error('offline'); };`);
+      const env = Object.assign({}, process.env, { MCP_PIN_HOME: path.join(dir, 'home'), NO_COLOR: '1' });
+      delete env.MCP_PIN_API;
+      const r2 = spawnSync(process.execPath, ['--require', stub, ATTEST, 'digest'], { env, encoding: 'utf8', timeout: 30000, cwd: dir });
+      t('the one request digest makes carries no identifier and nothing about your servers', () => {
+        const asked = JSON.parse(fs.readFileSync(rec, 'utf8'));
+        assert.strictEqual(asked.url, 'https://mcp-pin.gautamkhosla.com/api/servers.json');
+        assert.deepStrictEqual(Object.keys(asked.init.headers), ['user-agent']);
+        assert.match(asked.init.headers['user-agent'], /^mcp-pin-digest\/[\d.]+$/);
+        assert.ok(!asked.init.body && !asked.init.method, 'a plain GET');
+        assert.match(r2.stdout, /Could not read the public log summary \(offline\)/);
+      });
+    }
   }
 
   process.stdout.write(`\n${pass} passed\n`);

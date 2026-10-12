@@ -31,6 +31,9 @@ function span(fromISO) {
 }
 const { renderToolDiff } = require('../src/diff');
 const { safeId } = require('../crawler/security');
+const driftWeek = require('../crawler/drift-week');
+const card = require('../src/card');
+const { pinnedSvg } = require('../src/readme-badge');
 
 const args = process.argv.slice(2);
 const flag = (n, d) => { const i = args.indexOf(n); return i === -1 ? d : args[i + 1]; };
@@ -74,7 +77,7 @@ function footer() {
 <div class="cols">
 <div><a class="brand" href="/"><img src="${LOGO}" width="28" height="28" alt="">mcp-pin</a>
 <p style="margin:18px 0 0;max-width:34ch">Pin what your agent approved. Block it when it changes.</p></div>
-<div><h4>Product</h4><ul><li><a href="/install/">Install</a></li><li><a href="/log/">Public log</a></li><li><a href="/reports/">Drift reports</a></li><li><a href="/spot/">Spot the rug pull</a></li></ul></div>
+<div><h4>Product</h4><ul><li><a href="/install/">Install</a></li><li><a href="/log/">Public log</a></li><li><a href="/reports/">Drift reports</a></li><li><a href="/drift/">Drift of the week</a></li><li><a href="/spot/">Spot the rug pull</a></li></ul></div>
 <div><h4>Docs</h4><ul><li><a href="${REPO}#readme">README</a></li><li><a href="${REPO}/blob/main/docs/TOOL_DEFINITION_HASH.md">Tool definition hash</a></li><li><a href="${REPO}/blob/main/docs/VERIFYING.md">Verify the log</a></li><li><a href="${REPO}/blob/main/SECURITY.md">Security</a></li></ul></div>
 <div><h4>Project</h4><ul><li><a href="/about.html">About</a></li><li><a href="${FILM}">The film</a></li><li><a href="${REPO}">GitHub</a></li><li><a href="${REPO}/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
 </div>
@@ -99,10 +102,10 @@ ${ICONS}
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(opts.desc || DESC)}">
 <meta property="og:type" content="website">
-<meta property="og:image" content="${SITE}/og.png">
+<meta property="og:image" content="${opts.og ? esc(opts.og.image) : SITE + '/og.png'}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="You approved it once. Then it changed. Pin, the mcp-pin mascot, reads the headline.">
+<meta property="og:image:alt" content="${opts.og ? esc(opts.og.alt) : 'You approved it once. Then it changed. Pin, the mcp-pin mascot, reads the headline.'}">
 <meta property="og:url" content="${url}">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="/fonts/fraunces.woff" as="font" type="font/woff" crossorigin>
@@ -175,9 +178,18 @@ function changeSummary(prev, cur) {
   })();
   const servers = Object.values(state.servers).filter((s) => s.set_hash);
   const entries = log.entries();
+  // Every server's history from one read of the log. log.history() reads and
+  // parses the whole log on each call, which took minutes for 430 servers.
+  const histories = new Map();
+  for (const e of entries) {
+    if (!histories.has(e.server_id)) histories.set(e.server_id, []);
+    histories.get(e.server_id).push(e);
+  }
   const totalTools = servers.reduce((a, s) => a + (s.tool_count || 0), 0);
 
-  for (const d of ['servers', 'badge', 'feed', 'api', 'assets', 'log']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
+  for (const d of ['servers', 'badge', 'feed', 'api', 'assets', 'log', 'drift']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
+  // The static README badge (mcp-pin badge): one file, the same URL for every project.
+  fs.writeFileSync(path.join(OUT, 'badge', 'pinned.svg'), pinnedSvg());
   fs.copyFileSync(path.join(__dirname, 'ui', 'theme.css'), path.join(OUT, 'assets', 'site.css'));
   fs.copyFileSync(path.join(__dirname, 'ui', 'site.js'), path.join(OUT, 'assets', 'site.js'));
   for (const d of ['fonts', 'media']) {
@@ -256,6 +268,7 @@ ${head('The public log', 'Every version,<br><em>on the record.</em>', `What publ
   ${gap.length} server${gap.length === 1 ? ' had' : 's had'} changed since it last looked at them, as early as ${esc(longDate(gapFrom))}.
   The day each change happened is unknown, so those servers read <em>changed since</em> a date
   instead of <em>changed today</em>. <a href="/about.html#paused">Why the crawler paused</a></p>` : ''}
+  <p class="note"><a href="/drift/">Drift of the week</a>: one change from this log each week, picked by fixed rules, with its card and diff.</p>
   <p class="note">On 4 September 2026 every recorded server was re-probed with a crawler that follows
   <code>tools/list</code> pagination. 18 of 248 had a higher tool count; 0 of those 18 currently
   return <code>nextCursor</code>. The extra tools were on page 1.
@@ -274,7 +287,7 @@ ${head('The public log', 'Every version,<br><em>on the record.</em>', `What publ
   // -------------------------------------------------------- server pages
   for (const s of servers) {
     if (!safeId(s.id)) { process.stderr.write('skipping server with unsafe id\n'); continue; }
-    const hist = log.history(s.id);
+    const hist = histories.get(s.id) || [];
     const latest = hist[hist.length - 1];
 
     let changes = '';
@@ -582,6 +595,75 @@ ${reports.map((r) => `<div class="row"><div class="nm"><a href="/reports/${r.mon
 </section></div></main>`, { desc: 'Monthly reports on how MCP tool definitions change, from a signed public log.', path: '/reports/' }));
   }
 
+  // ------------------------------------------------- drift of the week
+  // One change a week from the log above, by the rules in crawler/drift-week.js:
+  // a page, an SVG and a PNG card, and the post as JSON for a post queue.
+  const logHead = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'head.json'), 'utf8')); } catch { return null; } })();
+  const weekly = driftWeek.weeks().map((w) => driftWeek.pickWeek(histories, state, w)).reverse();
+  const weekRow = (w) => `<div class="row"><div><div class="nm"><a href="/drift/${w.week}.html">${esc(driftWeek.range(w.week))}</a></div>
+<div class="meta">${w.pick ? esc(w.pick.name) : 'No change qualified'}</div></div>
+<div class="right"><div class="meta">${w.pick ? esc(driftWeek.summary(w.pick)) : ''}</div></div></div>`;
+  const weekBody = (w) => {
+    const j = driftWeek.weekJson(w, logHead);
+    const rules = driftWeek.RULES.map((r) => `<li>${esc(r)}</li>`).join('');
+    const a = w.setAside;
+    const asideText = `Set aside: ${a.probe} taken under different or unrecorded probe conditions, ${a.flip} back to a toolset listed before, ` +
+      `${a.unstable} from servers that changed on 3 or more days, ${a.listed} from servers known to list differently on every launch, ${a.big + a.name} by name.`;
+    if (!w.pick) {
+      return `<section class="doc"><h2>No change qualified this week</h2>
+<p class="body">No change met every rule below, so there is no drift of the week and nothing goes in the post queue.</p>
+<p class="body">${esc(asideText)}</p><h2>The rules</h2><ul class="body">${rules}</ul></section>`;
+    }
+    const p = w.pick;
+    const when = driftWeek.seen(p);
+    return `<section class="doc">
+<p><img src="/drift/${w.week}.svg" width="1200" height="630" alt="${esc(j.card.alt)}" style="width:100%;height:auto;border-radius:14px"></p>
+<h2>What changed</h2>
+<p class="body"><a href="/servers/${p.id}.html">${esc(p.name)}</a>: ${esc(driftWeek.summary(p))} ${esc(when.charAt(0).toUpperCase() + when.slice(1))}, out of ${p.toolCount} tools. The full diff is on <a href="/servers/${p.id}.html">its page</a>.</p>
+<p class="body">A change is not a verdict on the server. Most changes are ordinary releases; this one is shown because it is the biggest change of the week that meets the rules below.</p>
+<h2>Share it</h2>
+<p class="body">Card: <a href="/drift/${w.week}.png">PNG</a> or <a href="/drift/${w.week}.svg">SVG</a>. The post, the card and the numbers as JSON: <a href="/drift/${w.week}.json">${w.week}.json</a>. All of it is built from the signed log.</p>
+<pre>${esc(j.post.text)}</pre>
+<h2>The rules</h2><ul class="body">${rules}</ul>
+<p class="body">${esc(asideText)} ${w.considered} qualifying changes were compared.</p>
+</section>`;
+  };
+  const queue = [];
+  for (const w of weekly) {
+    const j = driftWeek.weekJson(w, logHead);
+    fs.writeFileSync(path.join(OUT, 'drift', w.week + '.json'), JSON.stringify(j, null, 2) + '\n');
+    if (w.pick) {
+      const spec = driftWeek.cardSpec(w);
+      fs.writeFileSync(path.join(OUT, 'drift', w.week + '.svg'), card.svg(spec));
+      fs.writeFileSync(path.join(OUT, 'drift', w.week + '.png'), card.png(spec));
+      queue.push(j);
+    }
+    fs.writeFileSync(path.join(OUT, 'drift', w.week + '.html'), page(`Drift of the week, ${driftWeek.range(w.week)}`, `
+<main id="main">
+${head('Drift of the week', esc(driftWeek.range(w.week)), w.pick ? esc(w.pick.name) : 'No change qualified this week.')}
+<div class="wrap">${weekBody(w)}</div></main>`, {
+      desc: w.pick ? `Drift of the week from the mcp-pin public log: ${w.pick.name}. ${driftWeek.summary(w.pick)}` : `Drift of the week, ${driftWeek.range(w.week)}: no change qualified.`,
+      path: `/drift/${w.week}.html`,
+      og: w.pick ? { image: `${SITE}/drift/${w.week}.png`, alt: j.card.alt } : null,
+    }));
+  }
+  const latest = weekly[0] || null;
+  fs.writeFileSync(path.join(OUT, 'drift', 'queue.json'), JSON.stringify({
+    about: 'Drift of the week posts, newest first: only weeks where a change qualified. Built from the signed public log of mcp-pin.',
+    items: queue,
+  }, null, 2) + '\n');
+  fs.writeFileSync(path.join(OUT, 'drift', 'index.html'), page('Drift of the week', `
+<main id="main">
+${head('Drift of the week', 'One change,<br><em>every week.</em>', 'The biggest change in the public log each week that is plausibly the server&rsquo;s own doing, picked by fixed rules, with its diff, a card and a post.')}
+<div class="wrap">${latest ? `<h2 class="h3" style="margin-top:28px">Latest: ${esc(driftWeek.range(latest.week))}</h2>${weekBody(latest)}` : '<section class="doc"><p class="body">The first week is not over yet.</p></section>'}
+<section class="doc"><h2>Every week</h2>${weekly.map(weekRow).join('\n') || '<p class="body">None yet.</p>'}
+<p class="body">For a post queue: <a href="/drift/queue.json">queue.json</a> lists every week with a post, newest first.</p></section>
+</div></main>`, {
+    desc: 'One change from the mcp-pin public log each week, picked by fixed rules, with its diff and a card.',
+    path: '/drift/',
+    og: latest && latest.pick ? { image: `${SITE}/drift/${latest.week}.png`, alt: driftWeek.weekJson(latest, logHead).card.alt } : null,
+  }));
+
   // ------------------------------------------------- robots, sitemap, 404
   // The header CSP allows exactly the inline scripts above, by hash, and no
   // other inline script anywhere. Browsers hash the text with LF line endings.
@@ -594,7 +676,8 @@ ${reports.map((r) => `<div class="row"><div class="nm"><a href="/reports/${r.mon
   fs.writeFileSync(path.join(OUT, 'robots.txt'),
     `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n`);
 
-  const urls = ['/', '/log/', '/install/', '/spot/', '/about.html']
+  const urls = ['/', '/log/', '/install/', '/spot/', '/about.html', '/drift/']
+    .concat(weekly.map((w) => `/drift/${w.week}.html`))
     .concat(reports.length ? ['/reports/'].concat(reports.map((r) => `/reports/${r.month}.html`)) : [])
     .concat(servers.map((s) => `/servers/${s.id}.html`));
   fs.writeFileSync(path.join(OUT, 'sitemap.xml'),

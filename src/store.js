@@ -125,6 +125,37 @@ function readPins() {
   return out;
 }
 
+// Read-only views for share and digest: they never create the store, never
+// migrate a legacy pins.json and never write anything.
+function peekPins() {
+  const out = {};
+  const legacy = readText(PINS);
+  if (legacy !== null) {
+    const pins = parseJson(PINS, legacy);
+    if (pins && typeof pins === 'object' && !Array.isArray(pins)) {
+      for (const [id, rec] of Object.entries(pins)) if (/^[a-f0-9]+$/i.test(id)) out[id] = rec;
+    }
+  }
+  let names = [];
+  try { names = fs.readdirSync(PINS_DIR); } catch (e) {
+    if (e.code !== 'ENOENT') throw new CorruptStateError(PINS_DIR, e);
+  }
+  for (const name of names) {
+    if (!/^[a-f0-9]+\.json$/i.test(name)) continue;
+    const p = path.join(PINS_DIR, name);
+    try { out[name.slice(0, -5)] = parseJson(p, fs.readFileSync(p, 'utf8')); } catch {
+      process.stderr.write('mcp-pin: skipping unreadable pin ' + p + '\n');
+    }
+  }
+  return out;
+}
+
+function peekPin(id) {
+  const raw = readText(pinPath(id));
+  if (raw !== null) return parseJson(pinPath(id), raw);
+  return peekPins()[id] || null;
+}
+
 function getPin(id) {
   ensure();
   const p = pinPath(id);
@@ -245,6 +276,6 @@ function verifyLog() {
 
 module.exports = {
   HOME, PINS, PINS_DIR, LOG, LOCK,
-  serverId, ensure, readPins, getPin, setPin, deletePin,
+  serverId, ensure, readPins, getPin, setPin, deletePin, peekPins, peekPin,
   append, readLog, verifyLog, CorruptStateError,
 };

@@ -6,6 +6,7 @@
  *
  * usage:  npx mcp-pin -- <server command> [args...]
  *         npx mcp-pin list | show <id> | review <id> | approve <id> | forget <id> | verify
+ *         npx mcp-pin share | badge | digest
  */
 const { spawnServer } = require('../src/spawn');
 const fs = require('fs');
@@ -34,6 +35,9 @@ function usage(code) {
       `  mcp-pin approve <id>                    accept the last observed drift\n` +
       `  mcp-pin forget <id>                     drop a pin (re-pins on next run)\n` +
       `  mcp-pin verify                          verify the local log chain\n` +
+      `  mcp-pin share [<id>]                    card and Markdown for the last drift caught (local files only)\n` +
+      `  mcp-pin badge                           Markdown for a "pinned by mcp-pin" README badge\n` +
+      `  mcp-pin digest                          what mcp-pin did this week, and your servers in the public log\n` +
       `  mcp-pin demo                            watch a changed tool get blocked (10 s)\n` +
       `  mcp-pin lookup [--http <port>]          mcp-pin as an MCP server: status and review tools\n\n` +
       `  --name <label>   friendly name for this server\n` +
@@ -44,7 +48,12 @@ function usage(code) {
       `                  --definitions-only  skip package versions (for packages the registry will not show)\n` +
       `  wrap / unwrap:  --yes apply without asking   --dry-run show only\n` +
       `                  --config <file> another config   --project also ./.mcp.json\n` +
-      `                  --lock <file> with --project: every teammate's proxy checks the lock\n`
+      `                  --lock <file> with --project: every teammate's proxy checks the lock\n` +
+      `  share:          --redact hide the server name   --redact-tools also tool and field names\n` +
+      `                  --out <folder> (default mcp-pin-share)   --demo a card from the bundled demo\n` +
+      `  badge:          --local <file.svg> serve it from your repo   --ci a lock check workflow and its badge\n` +
+      `                  (--ci: --repo owner/name --branch main --write)\n` +
+      `  digest:         --days <n> (default 7)   --offline   --lock <file> (default ./mcp-pin.lock)\n`
   );
   process.exit(code);
 }
@@ -99,6 +108,11 @@ try {
   else if (sub === 'forget') cmdForget(argv[1]);
   else if (sub === 'verify') cmdVerify();
   else if (sub === 'verify-log') cmdVerifyLog(argv[1]);
+  else if (sub === 'share') cmdShare();
+  else if (sub === 'badge') cmdBadge();
+  else if (sub === 'digest') {
+    cmdDigest().catch((e) => { failCorrupt(e); process.stderr.write('mcp-pin digest: ' + e.message + '\n'); process.exit(1); });
+  }
   else if (sub === 'demo') {
     require('../src/demo').run().then(
       (code) => process.exit(code),
@@ -1012,6 +1026,94 @@ async function cmdLock() {
   say(`Pin each teammate's proxy to it: mcp-pin wrap --project --lock ${path.basename(out)}`);
   if (held) say(`${held} server(s) run the newest version of a package; with the lock they stay at the version recorded here until the lock is updated.`);
   if (failed) process.exit(1);
+}
+
+// Flags for the share, badge and digest commands. A flag that takes a value
+// must have one; anything unknown is an error rather than ignored.
+function parseFlags(list, spec) {
+  const out = { _: [] };
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    if (!a.startsWith('--')) { out._.push(a); continue; }
+    const k = a.slice(2);
+    if (!(k in spec)) throw new Error('unknown option ' + a);
+    if (spec[k] === 'value') {
+      if (i + 1 >= list.length || list[i + 1].startsWith('--')) throw new Error(a + ' needs a value');
+      out[k] = list[++i];
+    } else out[k] = true;
+  }
+  return out;
+}
+
+function cmdShare() {
+  const share = require('../src/share');
+  let o;
+  try { o = parseFlags(argv.slice(1), { redact: 'flag', 'redact-tools': 'flag', out: 'value', demo: 'flag' }); }
+  catch (e) { process.stderr.write('mcp-pin share: ' + e.message + '\n'); process.exit(1); }
+  let m;
+  try { m = o.demo ? share.demoDrift() : share.findDrift(o._[0]); }
+  catch (e) { failCorrupt(e); process.stderr.write('mcp-pin share: ' + e.message + '\n'); process.exit(1); }
+  if (!m) {
+    process.stdout.write((o._[0] ? 'No drift recorded for that server.' : 'No drift caught yet, so there is nothing to share.') +
+      '\nWhen mcp-pin blocks a change, run mcp-pin share. To see a card now: mcp-pin share --demo\n');
+    process.exit(1);
+  }
+  let r;
+  try { r = share.write(m, { out: o.out, redact: !!o.redact, redactTools: !!o['redact-tools'] }); }
+  catch (e) { process.stderr.write('mcp-pin share: ' + e.message + '\n'); process.exit(1); }
+  process.stdout.write(`wrote ${r.files.png}\n      ${r.files.svg}\n      ${r.files.md}\n\n`);
+  process.stdout.write('Nothing was uploaded. The card names ' + (o['redact-tools'] ? 'no server, tool or field' : o.redact ? 'the tools but not the server' : 'the server and the changed tools') +
+    ', and never repeats the changed text. Post the PNG; the Markdown below links it by file name.\n\n');
+  process.stdout.write(r.markdown);
+}
+
+function cmdBadge() {
+  const b = require('../src/readme-badge');
+  let o;
+  try { o = parseFlags(argv.slice(1), { local: 'value', ci: 'flag', repo: 'value', branch: 'value', write: 'flag', lock: 'value', config: 'value' }); }
+  catch (e) { process.stderr.write('mcp-pin badge: ' + e.message + '\n'); process.exit(1); }
+  const say = (s) => process.stdout.write(s + '\n');
+  try {
+    if (o.ci) {
+      const branch = b.validBranch(o.branch || 'main');
+      if (!branch) throw new Error('--branch needs a plain branch name');
+      const repo = o.repo ? b.validRepo(o.repo) : b.detectRepo();
+      if (o.repo && !repo) throw new Error('--repo needs owner/name, for example GautamTalksDev/mcp-pin');
+      const text = b.workflow({ lock: o.lock, config: o.config, branch });
+      if (o.write) say(`wrote ${b.writeWorkflow(text)}\n`);
+      else say(`# .github/workflows/${b.WORKFLOW} (or run again with --write)\n${text}`);
+      say(`README badge (GitHub's status badge for that workflow: it shows the result of the latest run):\n`);
+      say(b.ciMarkdown(repo || '<owner>/<repo>', branch));
+      if (!repo) say('\nReplace <owner>/<repo> with your repository, or run again with --repo owner/name.');
+      say('\nWhat it reveals: the image comes from github.com, which already hosts your repository. The run logs of a public');
+      say('repository are public, and they list the server names in your config and what the check found.');
+      say('GitHub stops scheduled runs in a repository with no activity for 60 days; the badge then shows the last result.');
+      return;
+    }
+    if (o.local) {
+      const r = b.writeLocal(o.local);
+      say(`wrote ${r.file}\n`);
+      say(r.markdown);
+      say('\nWhat it reveals: nothing to anyone else. The image is a file in your repository.');
+    } else {
+      say(b.staticMarkdown());
+      say(`\nWhat it reveals: nothing about your project. ${b.STATIC_URL} is one fixed file, the same for every`);
+      say('project, with no name, id or query string. On github.com the image is fetched by GitHub\'s image proxy;');
+      say('elsewhere the reader\'s browser fetches it from the mcp-pin site, which sets no cookies and runs no analytics.');
+      say('To load it from your own repository instead: mcp-pin badge --local .github/mcp-pin.svg');
+    }
+    say('\nThe badge is your statement that you pin your MCP tools with mcp-pin; nobody checks it.');
+    say('For a badge backed by a check, commit an mcp-pin.lock and use: mcp-pin badge --ci');
+  } catch (e) {
+    process.stderr.write('mcp-pin badge: ' + e.message + '\n');
+    process.exit(1);
+  }
+}
+
+async function cmdDigest() {
+  const o = parseFlags(argv.slice(1), { days: 'value', offline: 'flag', lock: 'value' });
+  const days = o.days === undefined ? 7 : Number(o.days);
+  process.stdout.write(await require('../src/digest').digest({ days, offline: !!o.offline, lock: o.lock || null }));
 }
 
 function cmdForget(k) {
