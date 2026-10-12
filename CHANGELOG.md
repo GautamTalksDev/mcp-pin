@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Make a catch visible
+
+- **`mcp-pin share`**: after mcp-pin blocks a change, a "drift caught" card (a 1200x630 PNG and the same card as SVG) and a Markdown snippet, written to `./mcp-pin-share` or `--out <folder>`. The card names the server, each changed tool and its labels, and the date; it never repeats the changed text. Nothing is uploaded and the store is never changed. `--redact` leaves out the server name and id, `--redact-tools` also tool and field names. `--demo` makes a card from the bundled demo server, marked DEMO. It refuses a local log that does not verify, never overwrites a file and will not write through a symbolic link. The PNG is drawn with a built-in bitmap font and Node's zlib: still zero runtime dependencies.
+- **`mcp-pin badge`**: Markdown for a static "MCP tools: pinned by mcp-pin" badge, one fixed file on the site with nothing in its URL about your project. `--local <file>` writes the image into your repository instead. `--ci` writes a workflow that runs `mcp-pin lock --check` on every push, pull request and daily (actions pinned by SHA, `contents: read`) and prints its GitHub status badge. The README and PRIVACY.md say what each badge URL reveals.
+- **`mcp-pin digest`**: the last 7 days on this machine (pins, blocks, approvals, whether the log chain is intact) and your servers in the public log, matched on your machine by fingerprint or by the packages in `./mcp-pin.lock`. Read-only. One plain GET of the public summary, as `lookup` makes; a failed or stale lookup is said, never shown as "no changes". `--offline` skips it.
+
+### The public log
+
+- **Drift of the week** at `/drift/`: each week's biggest change that is plausibly the server's own doing (same recorded probe conditions on both sides, not a flip back to an earlier toolset, not a server that changed on 3 or more days of the week), with its diff, a PNG and SVG card, the post as JSON and `/drift/queue.json` for a post queue. Counts and dates only against a named server, never the mechanical labels. The first week is 5 to 11 October 2026.
+- `/badge/pinned.svg`, the static badge `mcp-pin badge` points to.
+
+### Fixes
+
+- The site build parsed the whole 44 MB log once per server page (430 times), so a build took about 6 minutes and two site tests timed out after 120 seconds. It now reads the log once: about 1 second.
+
 ## 0.2.3
 
 ### Fixes

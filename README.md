@@ -230,6 +230,9 @@ Your client gets an error that names the server, the review command and the labe
 | `mcp-pin forget <id>` | Drop a pin, re-pin on next connect |
 | `mcp-pin verify` | Verify your local log chain |
 | `mcp-pin verify-log <dir>` | Verify a downloaded public log |
+| `mcp-pin share [<id>]` | A card (PNG and SVG) and a Markdown snippet for the last change mcp-pin blocked. Local files only |
+| `mcp-pin badge` | Markdown for a "pinned by mcp-pin" README badge; `--ci` for one backed by a lock check |
+| `mcp-pin digest` | This week on this machine, and your servers in the public log. Read-only |
 
 ### What it works with
 
@@ -254,6 +257,40 @@ The whole tool object. Name, description, input schema, and annotations, canonic
 The rule is simple. **If the model can read it, it is in scope.** Key order does not matter, tool order does not matter, whitespace does not matter. A single character of a description does.
 
 The exact recipe is an open spec, [the tool definition hash](docs/TOOL_DEFINITION_HASH.md), with [test vectors](docs/tool-definition-hash-vectors.json) and a second, independent implementation in Python, so a registry, a gateway or another client can compute the same hashes and check each other's.
+
+### Make a catch visible
+
+When mcp-pin works, nothing happens: the change is blocked and the session stops. These three commands, new in 0.3.0, turn that into something you can show.
+
+```bash
+npx --yes mcp-pin@0.3.0 share            # after a block: a card and a snippet to post
+npx --yes mcp-pin@0.3.0 badge            # a README badge
+npx --yes mcp-pin@0.3.0 digest           # the week, in one screen
+```
+
+**`mcp-pin share`** writes three files into `./mcp-pin-share/` (or `--out <folder>`): a 1200x630 PNG card, the same card as SVG, and a Markdown snippet. The card says what changed: the server, each changed tool, and its labels (`New field: context`, `New instruction to the model`), with the date it was caught. It never repeats the changed text, because that text is what an attacker wrote.
+
+- **Nothing is uploaded.** There is no network code in `share`. It reads the local log and pins and writes three new files; it never changes the store, never overwrites a file (a second card gets `-2`), and will not write through a symbolic link.
+- **Private servers.** `--redact` leaves out the server name and id. `--redact-tools` also replaces tool and field names with `tool 1` and generic labels such as `New input field`.
+- **Only what your log says.** It reads the most recent block (or `share <id>` for one server) from `~/.mcp-pin/log.ndjson`, and refuses to make a card if that log does not verify. After `approve`, it still labels the change from the versions the log recorded. For a change caught mid-session the log has names only, so the card lists names.
+- **No real catch yet?** `mcp-pin share --demo` makes the card from the bundled demo server. It is marked DEMO, so it cannot pass for a real one.
+- The PNG is drawn with a built-in bitmap font and Node's own zlib, so mcp-pin keeps zero runtime dependencies. It draws printable ASCII; anything else shows as `?`. The SVG keeps every character, escaped.
+
+**`mcp-pin badge`** prints Markdown for a static badge:
+
+```markdown
+[![MCP tools: pinned by mcp-pin](https://mcp-pin.gautamkhosla.com/badge/pinned.svg)](https://github.com/GautamTalksDev/mcp-pin)
+```
+
+| Badge | What the image URL reveals | What it means |
+|---|---|---|
+| `mcp-pin badge` | Nothing about your project. It is one fixed file, the same URL for every project, with no name, id or query string. On github.com, GitHub's image proxy fetches it; on other sites the reader's browser fetches it from the mcp-pin site, which sets no cookies and runs no analytics (Cloudflare, the host, sees the request, as for any page). | Your statement that you pin your MCP tools with mcp-pin. Nobody checks it. |
+| `mcp-pin badge --local .github/mcp-pin.svg` | Nothing to anyone else: the same image, written into your repository and loaded from it. | The same statement. |
+| `mcp-pin badge --ci` | Your repository name, which the URL already contains, to GitHub, which already hosts it. On a public repository the workflow's run logs are public too, and they list the server names in your config and what the check found. | The result of the latest run of `mcp-pin lock --check` against your committed `mcp-pin.lock`: passing means every server matched it on that run. |
+
+`--ci` prints (or with `--write` creates) `.github/workflows/mcp-pin-lock.yml`: `mcp-pin lock --check` on every push, pull request and once a day, because servers change without a commit to your repository. The actions are pinned by commit SHA, the job has `contents: read` and no secrets. The badge is GitHub's own status badge for that workflow. GitHub stops scheduled runs in a repository with no activity for 60 days, and the badge then shows the last result; click it to see when that was. No badge says "safe".
+
+**`mcp-pin digest`** prints the last 7 days (`--days <n>`): servers pinned and waiting for review, every block with its date, approvals and new pins, and whether the local log chain is intact. Then the public log: how many public servers changed this week, and your servers in it. It matches by fingerprint, on your machine: a pin whose toolset hash is one the public log recorded, or a package in `./mcp-pin.lock` (`--lock <file>`). It writes nothing. It makes one request, the same plain GET as `mcp-pin lookup`, with no identifier and nothing about your servers; `--offline` skips it. If that request fails it says so and shows no public result, never "no changes", and if the public log has not crawled for more than three days it says its statuses are stale.
 
 ---
 
@@ -364,9 +401,13 @@ The log records **changes**, not heartbeats. A server that never changes produce
 
 On the 1st of each month the crawl job counts the month that ended from the log it has just verified and publishes it at [/reports/](https://mcp-pin.gautamkhosla.com/reports/): how many servers changed their tool definitions, what kind of change it was (a new tool, a new input field, a flipped permission hint, new wording that instructs the model), and which servers, by count of tools. Gaps in the crawl are stated, and a change first seen after one is dated by the window it happened in, not by the day it was noticed. The labels are mechanical, so they are totals and never shown against a named server. Run it yourself with `npm run report:month -- --month 2026-10`; it writes `data/reports/2026-10.json`.
 
+### Drift of the week
+
+Every Monday the site publishes [drift of the week](https://mcp-pin.gautamkhosla.com/drift/): the biggest change in the log in the week that just ended (Monday to Sunday, UTC), with its diff, a card (PNG and SVG) and a post, and [`/drift/queue.json`](https://mcp-pin.gautamkhosla.com/drift/queue.json) for a post queue. It is built from the log and nothing else, by fixed rules (`crawler/drift-week.js`): both listings were taken under the same recorded probe conditions, the new toolset is not one the server listed before, the server did not change on 3 or more days that week and is not one known to list differently on every launch. A tool whose description stayed byte-identical while its schema or annotations moved counts double, because a review of the descriptions misses it. Like the monthly report, the card gives counts and dates, never the mechanical labels, against a named server. Servers whose names mention a big AI company or its products are not picked. A week where nothing qualifies says so and adds nothing to the queue.
+
 ### The badge
 
-Server authors can show their users that their definitions are stable and being watched.
+Server authors can show their users that their definitions are stable and being watched. (To say that your own project pins its MCP tools, use [`mcp-pin badge`](#make-a-catch-visible) instead.)
 
 ```markdown
 [![mcp-pin](https://mcp-pin.gautamkhosla.com/badge/<id>.svg)](https://mcp-pin.gautamkhosla.com/servers/<id>.html)
@@ -449,7 +490,7 @@ npm run build                     # build the site into public/
 python3 -m http.server 8080 --directory public
 ```
 
-Zero runtime dependencies, Node 20 or newer. That is not minimalism for its own sake. A supply chain security tool with a large dependency tree is a joke at its own expense.
+Zero runtime dependencies, Node 20 or newer, including the PNG cards (a bitmap font and Node's zlib). That is not minimalism for its own sake. A supply chain security tool with a large dependency tree is a joke at its own expense.
 
 ## Contributing and security
 

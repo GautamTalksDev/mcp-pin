@@ -99,7 +99,7 @@ Everything on these pages is attacker controlled text, so everything is escaped 
 
 Two reasons, one practical and one rhetorical.
 
-Practical: a hash comparison tool has no honest need for a dependency tree, and Node 20's standard library covers HTTP, crypto, and streams.
+Practical: a hash comparison tool has no honest need for a dependency tree, and Node 20's standard library covers HTTP, crypto, and streams. Even the PNG share cards need nothing else: `src/png.js` is a 5x8 bitmap font and a PNG writer on Node's own zlib.
 
 Rhetorical: this project's argument is that supply chain trust decays. Making that argument on top of two hundred transitive packages would be self refuting.
 
