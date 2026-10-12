@@ -105,7 +105,9 @@ async function digest({ days = 7, offline = false, lock = null, now = new Date()
       const servers = list.filter((s) => s && typeof s === 'object' && typeof s.name === 'string');
       const looks = servers.map(lastSeen).filter(Boolean).sort();
       const freshest = looks[looks.length - 1];
-      say(`  Fetched ${api.replace(/^https?:\/\//, '')} (no identifier sent; matching happens here).`);
+      say(/^https?:\/\//.test(api)
+        ? `  Fetched ${api.replace(/^https?:\/\//, '')} (no identifier sent; matching happens here).`
+        : `  Read the public log summary from ${name(api, 80)}.`);
       if (!freshest || to - Date.parse(freshest) > STALE_DAYS * DAY) {
         say(`  The public log has not had a good look at any server since ${freshest ? shortDate(freshest) : 'it started'}: its statuses are stale.`);
       }
