@@ -206,13 +206,22 @@ function processFile(file, mode, extra = []) {
 }
 
 function backupAndWrite(file, newText, backupDir) {
-  fs.mkdirSync(backupDir, { recursive: true });
+  // A dotfile-managed config is a link: write the file it points to, and keep the link.
+  const target = fs.realpathSync(file);
+  const mode = fs.statSync(target).mode & 0o777;
+  fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+  try { fs.chmodSync(path.dirname(backupDir), 0o700); } catch {}
+  try { fs.chmodSync(backupDir, 0o700); } catch {}
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const backup = path.join(backupDir, path.basename(file) + '.' + stamp + '.bak');
-  fs.copyFileSync(file, backup);
-  const tmp = file + '.mcp-pin.' + process.pid + '.tmp';
-  fs.writeFileSync(tmp, newText);
-  fs.renameSync(tmp, file);
+  // Two clients use the same file name (mcp.json): the full path's hash keeps their backups apart.
+  const tag = require('crypto').createHash('sha256').update(target).digest('hex').slice(0, 8);
+  const backup = path.join(backupDir, path.basename(target) + '.' + tag + '.' + stamp + '.bak');
+  fs.copyFileSync(target, backup, fs.constants.COPYFILE_EXCL);
+  try { fs.chmodSync(backup, 0o600); } catch {}
+  const tmp = target + '.mcp-pin.' + process.pid + '.tmp';
+  fs.writeFileSync(tmp, newText, { mode, flag: 'wx' });
+  try { fs.chmodSync(tmp, mode); } catch {}
+  fs.renameSync(tmp, target);
   return backup;
 }
 

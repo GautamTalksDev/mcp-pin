@@ -363,7 +363,12 @@ function runProxy() {
       // Label keys only: fixed strings, never the server's new text.
       data: {
         reason: 'definitions_changed', server: id, review: 'mcp-pin review ' + id,
-        changes: summarize(drift).map((s) => ({ name: s.name, kinds: s.labels.map((l) => l.key) })),
+        // A name the approved version did not have (a new tool or prompt) is the server's new text: it is replaced by a
+        // number. Approved names are reduced to the characters MCP allows for names.
+        changes: summarize(drift).map((s, i) => ({
+          name: s.isNew ? `(new item ${i + 1})` : String(s.name).replace(/[^A-Za-z0-9_. @/-]/g, '').slice(0, 64),
+          kinds: s.labels.map((l) => l.key),
+        })),
       },
     };
     const ids = waitingIds(extraIds);

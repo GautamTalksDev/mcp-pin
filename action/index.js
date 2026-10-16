@@ -148,12 +148,12 @@ async function upsertComment(body) {
   try {
     const r = await fetch(api + '?per_page=100', { headers });
     if (r.ok) {
-      const existing = (await r.json()).find((c) => c.body && c.body.includes(MARKER));
+      const existing = (await r.json()).find((c) => c.body && c.body.startsWith(MARKER) && c.user && c.user.type === 'Bot' && c.user.login === 'github-actions[bot]');
       if (existing) {
-        await fetch(`https://api.github.com/repos/${repo}/issues/comments/${existing.id}`,
+        const u = await fetch(`https://api.github.com/repos/${repo}/issues/comments/${existing.id}`,
           { method: 'PATCH', headers, body: JSON.stringify({ body: payload }) });
-        notice('updated the existing mcp-pin comment');
-        return;
+        if (u.ok) { notice('updated the existing mcp-pin comment'); return; }
+        warn('could not update the existing comment (' + u.status + '); posting a new one');
       }
     }
   } catch (e) { warn('could not list comments: ' + e.message); }

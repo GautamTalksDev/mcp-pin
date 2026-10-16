@@ -127,7 +127,7 @@ function summarize(drift) {
   return drift.map((d) => {
     const labels = classify(d).sort((x, y) => RANK[x.level] - RANK[y.level]);
     const name = d.kind === 'instructions' ? 'server instructions' : (d.what === 'prompt' ? 'prompt ' : '') + d.name;
-    return { name, level: labels[0].level, labels };
+    return { name, level: labels[0].level, labels, isNew: d.kind === 'added' };
   }).sort((x, y) => RANK[x.level] - RANK[y.level]);
 }
 

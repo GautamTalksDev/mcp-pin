@@ -143,7 +143,8 @@ function diffHtml(oldC, newC, name) {
 // wants to click. Normalise it.
 function homeUrl(u) {
   if (!u) return '';
-  return String(u).replace(/^git\+/, '').replace(/\.git$/, '').replace(/^ssh:\/\/git@/, 'https://');
+  const v = String(u).replace(/^git\+/, '').replace(/\.git$/, '').replace(/^ssh:\/\/git@/, 'https://');
+  return /^https:\/\/[A-Za-z0-9.-]+(?:[/?#][^\s"'<>]*)?$/.test(v) ? v : '';
 }
 
 // One line a person can read before any diff: what actually moved.
@@ -326,7 +327,7 @@ ${head('The public log', 'Every version,<br><em>on the record.</em>', `What publ
 <p class="eyebrow"><a href="/log/">Public log</a></p>
 <h1 class="display" style="font-size:clamp(2.2rem,5.2vw,4.4rem);max-width:22ch;overflow-wrap:anywhere">${esc(s.name)}</h1>
 <p class="lede">${esc(s.description || 'No description published.')}</p>
-<p class="cmd">${esc(s.source)} · fingerprint ${esc(s.set_hash.slice(0, 24))}${s.homepage ? ` · <a href="${esc(homeUrl(s.homepage))}">repository</a>` : ''} · <a href="/feed/${s.id}.xml">RSS</a></p>
+<p class="cmd">${esc(s.source)} · fingerprint ${esc(s.set_hash.slice(0, 24))}${homeUrl(s.homepage) ? ` · <a href="${esc(homeUrl(s.homepage))}">repository</a>` : ''} · <a href="/feed/${s.id}.xml">RSS</a></p>
 </div></div>
 <div class="wrap"><div class="facts">
 <div class="fact"><b>${s.tool_count}</b><span>tools</span></div>

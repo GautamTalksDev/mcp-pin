@@ -30,6 +30,7 @@ function check(oldDir, newDir) {
     if (!s || typeof s !== 'object') fail('state.json has a server that is not an object');
     if (s.id !== undefined && !safeId(s.id)) fail('state.json has an unsafe server id');
     if (s.tool_count !== undefined && !Number.isInteger(s.tool_count)) fail('state.json has a tool_count that is not an integer');
+    for (const f of ['name', 'description', 'homepage', 'source']) if (s[f] !== undefined && s[f] !== null && typeof s[f] !== 'string') fail(`state.json has a ${f} that is not text`);
   }
   const last = JSON.parse(fs.readFileSync(path.join(newDir, 'last-crawl.json'), 'utf8'));
   if (!last || typeof last !== 'object' || Array.isArray(last)) fail('last-crawl.json is not an object');

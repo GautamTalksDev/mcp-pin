@@ -98,7 +98,11 @@ function ensure() {
 }
 
 function serverId(command, args) {
-  return sha256([command].concat(args || []).join(' ')).slice(0, 16);
+  const parts = [command].concat(args || []).map(String);
+  // The plain join is kept for existing pins. When any part holds whitespace the join is ambiguous ("a b" vs "a","b"),
+  // so those command lines are hashed as a JSON list instead (gate 16 Oct; such a server is asked to be approved again).
+  if (parts.some((p) => /\s/.test(p))) return sha256('v2:' + JSON.stringify(parts)).slice(0, 16);
+  return sha256(parts.join(' ')).slice(0, 16);
 }
 
 function readPins() {

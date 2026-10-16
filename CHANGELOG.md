@@ -15,6 +15,10 @@
 
 ### Fixes
 
+- A server whose command or an argument contains a space now gets an id that cannot collide with a differently split command line. Such a server asks to be approved once more after the upgrade.
+- `wrap` and `unwrap` keep the config file's permissions (a 0600 file stays 0600), write through a symbolic link instead of replacing it, and keep backups private (0600 in a 0700 folder) under a name that includes a hash of the file's path.
+- The block error a client receives no longer contains the name of a tool or prompt the server just added.
+
 - The site build parsed the whole 44 MB log once per server page (430 times), so a build took about 6 minutes and two site tests timed out after 120 seconds. It now reads the log once: about 1 second.
 
 ## 0.2.3

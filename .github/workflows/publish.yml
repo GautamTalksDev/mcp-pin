@@ -12,8 +12,13 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # A protected environment: a maintainer approves each publish (create it in Settings, Environments).
+    environment: npm
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20'
@@ -26,8 +31,11 @@ jobs:
   registry:
     needs: publish
     runs-on: ubuntu-latest
+    environment: npm
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Install mcp-publisher 1.8.1, checksum verified
         run: |
           base=https://github.com/modelcontextprotocol/registry/releases/download/v1.8.1
