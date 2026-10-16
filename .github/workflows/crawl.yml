@@ -58,14 +58,24 @@ jobs:
     permissions: { contents: write }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: '20' }
+
+      # The crawl job ran untrusted packages, so its files are input: keep the committed log to check them against.
+      - name: Keep the committed log
+        run: mkdir -p "$RUNNER_TEMP/committed" && cp data/log.ndjson data/head.json data/crawls.ndjson "$RUNNER_TEMP/committed/"
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: crawl-data
           path: data
+
+      # The log may only grow, and state files must have their expected shape, before anything is signed.
+      - name: Append-only check
+        run: node crawler/append-check.js "$RUNNER_TEMP/committed" data
 
       - name: Sign the log head
         env:
@@ -109,7 +119,10 @@ jobs:
         run: node site/build.js
 
       - name: Commit the log
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           files="data/log.ndjson data/head.json data/state.json data/last-crawl.json data/crawls.ndjson"
@@ -124,8 +137,8 @@ jobs:
           # are still exactly the ones signed and verified above. A conflict
           # or any change to them fails the job. Never force.
           for attempt in 1 2 3; do
-            git push origin HEAD:main && exit 0
-            git pull --rebase origin main
+            git push "$remote" HEAD:main && exit 0
+            git pull --rebase "$remote" main
             git diff --quiet "$signed" HEAD -- $files
           done
           exit 1

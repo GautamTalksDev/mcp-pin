@@ -1976,6 +1976,23 @@ t('html special characters are escaped in server pages', () => {
       }
       assert.ok(workflow({ config: '.vscode/mcp.json' }).includes('--config .vscode/mcp.json'));
     });
+    t('the sign job refuses a crawl artifact that rewrote history or carries an unsafe id', () => {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pin-g16-app-'));
+      const oldD = path.join(tmp, 'old'), newD = path.join(tmp, 'new');
+      fs.mkdirSync(oldD); fs.mkdirSync(newD);
+      fs.writeFileSync(path.join(oldD, 'log.ndjson'), '{"seq":0}\n{"seq":1}\n');
+      fs.writeFileSync(path.join(oldD, 'head.json'), JSON.stringify({ tree_size: 2 }));
+      const run = () => spawnSync(process.execPath, [path.join(root, 'crawler/append-check.js'), oldD, newD], { encoding: 'utf8' });
+      fs.writeFileSync(path.join(newD, 'last-crawl.json'), '{}');
+      fs.writeFileSync(path.join(newD, 'state.json'), JSON.stringify({ servers: { abcdef0123456789: { id: 'abcdef0123456789', tool_count: 3 } } }));
+      fs.writeFileSync(path.join(newD, 'log.ndjson'), '{"seq":0}\n{"seq":1}\n{"seq":2}\n');
+      assert.strictEqual(run().status, 0, run().stderr);
+      fs.writeFileSync(path.join(newD, 'log.ndjson'), '{"seq":0}\n{"seq":9}\n{"seq":2}\n');
+      assert.match(run().stderr, /history was changed/);
+      fs.writeFileSync(path.join(newD, 'log.ndjson'), '{"seq":0}\n{"seq":1}\n');
+      fs.writeFileSync(path.join(newD, 'state.json'), JSON.stringify({ servers: { 'x"><meta': { id: 'x"><meta' } } }));
+      assert.match(run().stderr, /unsafe server id/);
+    });
     t('the crawl refuses to run untrusted code while it holds a GitHub token', () => {
       const r = spawnSync(process.execPath, [path.join(root, 'crawler/crawl.js'), '--allow-exec', '--servers', path.join(root, 'package.json'), '--data', fs.mkdtempSync(path.join(os.tmpdir(), 'pin-g16-'))],
         { env: { PATH: process.env.PATH, GITHUB_TOKEN: 'x' }, encoding: 'utf8', timeout: 30000 });

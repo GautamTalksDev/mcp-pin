@@ -239,10 +239,10 @@ function changeSummary(prev, cur) {
   const gapFrom = gap.length ? gap.map((s) => s.last_change_after).sort()[0] : null;
   const gapTo = gap.length ? gap.map((s) => s.last_change_at).sort().slice(-1)[0] : null;
 
-  const rows = byChange.map((s) => `<div class="row" data-name="${esc(String(s.name).toLowerCase())}">
+  const rows = byChange.filter((s) => safeId(s.id)).map((s) => `<div class="row" data-name="${esc(String(s.name).toLowerCase())}">
 <div><div class="nm"><a href="/servers/${s.id}.html">${esc(s.name)}</a></div>
 <div class="meta">${esc((s.description || '').slice(0, 96))}</div></div>
-<div class="right">${pill(s)}<div class="meta">${s.tool_count} tools</div></div></div>`).join('\n');
+<div class="right">${pill(s)}<div class="meta">${Number(s.tool_count) || 0} tools</div></div></div>`).join('\n');
 
   // ------------------------------------------------------------- index: the story
   const home = require('./ui/home');

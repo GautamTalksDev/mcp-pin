@@ -161,3 +161,5 @@ Vulnerabilities go to the process in [SECURITY.md](../SECURITY.md). Please do no
 ## The signature and the crawl (gate 16 Oct 2026)
 
 The sign job signs the data files the crawl job uploads. Crawled packages run in the crawl job, so the signature proves the log was not changed after the crawl, not that every observation in it is honest. The crawl step holds no token: discovery runs as its own step.
+
+Before signing, the sign job runs crawler/append-check.js: the committed log must be a byte-exact prefix of the crawl job's log (the log can only grow), the committed head must match it, and state files from the crawl job must have their expected shape (hex ids, integer counts). Untrusted packages in the crawl job can still add false new observations; they cannot rewrite or drop earlier ones without the job failing.
