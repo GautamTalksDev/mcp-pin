@@ -36,9 +36,22 @@ async function fetchPublic(fetchImpl, api) {
   if (!r.ok) throw new Error('the public log answered ' + r.status);
   const len = Number(r.headers && r.headers.get ? r.headers.get('content-length') : 0);
   if (len > MAX_BODY) throw new Error('the public summary is too large');
-  const text = await r.text();
-  if (text.length > MAX_BODY) throw new Error('the public summary is too large');
-  return JSON.parse(text);
+  if (!r.body || typeof r.body.getReader !== 'function') {
+    const text = await r.text();
+    if (Buffer.byteLength(text) > MAX_BODY) throw new Error('the public summary is too large');
+    return JSON.parse(text);
+  }
+  const reader = r.body.getReader();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > MAX_BODY) { try { await reader.cancel(); } catch {} throw new Error('the public summary is too large'); }
+    parts.push(Buffer.from(value));
+  }
+  return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
 
 function readLockQuiet(file) {

@@ -183,6 +183,17 @@ function markdown(m, opts, image) {
 // link in a cloned project cannot send the files somewhere else.
 function outDir(dir) {
   const d = path.resolve(dir || 'mcp-pin-share');
+  // Gate 16 Oct: below the current folder, no part of the path may be a link (a planted link/sub would write through it).
+  const rel = path.relative(process.cwd(), d);
+  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+    let cur = process.cwd();
+    for (const part of rel.split(path.sep).slice(0, -1)) {
+      cur = path.join(cur, part);
+      let s = null;
+      try { s = fs.lstatSync(cur); } catch (e) { if (e.code !== 'ENOENT') throw e; break; }
+      if (s.isSymbolicLink()) throw new Error(cur + ' is a symbolic link; give a real folder with --out');
+    }
+  }
   let st = null;
   try { st = fs.lstatSync(d); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   if (st && st.isSymbolicLink()) throw new Error(d + ' is a symbolic link; give a real folder with --out');

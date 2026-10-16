@@ -72,9 +72,19 @@ function saveState(s) {
   const state = loadState();
 
   process.stderr.write('discovering...\n');
-  let servers = await discover({ limit: 250, github: !!process.env.GITHUB_TOKEN });
-  // Gate 16 Oct: nothing after discovery needs the token, and untrusted packages run after this line.
-  delete process.env.GITHUB_TOKEN;
+  // Gate 16 Oct: in CI, discovery (which uses the GitHub token) runs as its own step with --discover-only, and the
+  // crawl step that runs untrusted packages reads that list with --servers and never has the token in its process.
+  if (has('--servers') && process.env.GITHUB_TOKEN) throw new Error('--servers runs untrusted code: start it without GITHUB_TOKEN');
+  let servers = has('--servers')
+    ? JSON.parse(fs.readFileSync(path.resolve(flag('--servers')), 'utf8'))
+    : await discover({ limit: 250, github: !!process.env.GITHUB_TOKEN });
+  if (!Array.isArray(servers)) throw new Error('--servers must be a JSON list');
+  if (has('--discover-only')) {
+    fs.writeFileSync(path.resolve(flag('--discover-only')), JSON.stringify(servers));
+    process.stderr.write(`wrote ${servers.length} discovered servers\n`);
+    return;
+  }
+  if (process.env.GITHUB_TOKEN && ALLOW_EXEC) throw new Error('--allow-exec runs untrusted code: discover with --discover-only first, then crawl with --servers and no GITHUB_TOKEN');
   const optout = loadOptOut();
   if (optout.size) {
     const before = servers.length;

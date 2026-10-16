@@ -156,3 +156,8 @@ The proxy never executes anything a server sends. It hashes bytes. The crawler d
 ## 7. Reporting
 
 Vulnerabilities go to the process in [SECURITY.md](../SECURITY.md). Please do not open a public issue first.
+
+
+## The signature and the crawl (gate 16 Oct 2026)
+
+The sign job signs the data files the crawl job uploads. Crawled packages run in the crawl job, so the signature proves the log was not changed after the crawl, not that every observation in it is honest. The crawl step holds no token: discovery runs as its own step.

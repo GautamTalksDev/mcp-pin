@@ -1960,7 +1960,7 @@ t('html special characters are escaped in server pages', () => {
     const root = path.join(__dirname, '..');
     const v = require('../package.json').version;
     t('every copied version string matches package.json', () => {
-      for (const f of ['README.md', 'llms-install.md', 'SUPPORT.md', 'GEMINI.md', 'plugins/mcp-pin/.mcp.json', 'plugins/mcp-pin/README.md', 'plugins/mcp-pin/skills/mcp-pin/SKILL.md', 'plugins/mcp-pin/scripts/check-unprotected.js']) {
+      for (const f of [...fs.readdirSync(path.join(root, 'docs')).filter((x) => x.endsWith('.md')).map((x) => 'docs/' + x), 'README.md', 'llms-install.md', 'SUPPORT.md', 'GEMINI.md', 'plugins/mcp-pin/.mcp.json', 'plugins/mcp-pin/README.md', 'plugins/mcp-pin/skills/mcp-pin/SKILL.md', 'plugins/mcp-pin/scripts/check-unprotected.js']) {
         const txt = fs.readFileSync(path.join(root, f), 'utf8');
         for (const m of txt.matchAll(/mcp-pin@(\d+\.\d+\.\d+)/g)) assert.strictEqual(m[1], v, f);
       }
@@ -1975,6 +1975,12 @@ t('html special characters are escaped in server pages', () => {
         assert.throws(() => workflow({ lock: bad }), /plain relative paths/, bad);
       }
       assert.ok(workflow({ config: '.vscode/mcp.json' }).includes('--config .vscode/mcp.json'));
+    });
+    t('the crawl refuses to run untrusted code while it holds a GitHub token', () => {
+      const r = spawnSync(process.execPath, [path.join(root, 'crawler/crawl.js'), '--allow-exec', '--servers', path.join(root, 'package.json'), '--data', fs.mkdtempSync(path.join(os.tmpdir(), 'pin-g16-'))],
+        { env: { PATH: process.env.PATH, GITHUB_TOKEN: 'x' }, encoding: 'utf8', timeout: 30000 });
+      assert.notStrictEqual(r.status, 0);
+      assert.match(r.stderr, /without GITHUB_TOKEN/);
     });
   }
   process.stdout.write(`\n${pass} passed\n`);

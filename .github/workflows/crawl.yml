@@ -25,11 +25,16 @@ jobs:
 
       # Untrusted npm packages. This job must never see LOG_PRIVATE_KEY.
       # A failed crawl must fail the job: do not use if: always() here.
-      - name: Crawl
+      # Discovery uses the token for GitHub search; it runs no crawled code.
+      - name: Discover
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node crawler/crawl.js --discover-only "$RUNNER_TEMP/servers.json"
+
+      # No token in this step's environment: the untrusted packages it runs cannot read one.
+      - name: Crawl
         timeout-minutes: 100
-        run: node crawler/crawl.js --allow-exec --concurrency 3 --delay-ms 200 --limit 600
+        run: node crawler/crawl.js --servers "$RUNNER_TEMP/servers.json" --allow-exec --concurrency 3 --delay-ms 200 --limit 600
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
