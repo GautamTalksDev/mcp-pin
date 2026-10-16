@@ -1954,5 +1954,28 @@ t('html special characters are escaped in server pages', () => {
     }
   }
 
+
+  process.stdout.write('\ngate 16 Oct\n');
+  {
+    const root = path.join(__dirname, '..');
+    const v = require('../package.json').version;
+    t('every copied version string matches package.json', () => {
+      for (const f of ['README.md', 'llms-install.md', 'SUPPORT.md', 'GEMINI.md', 'plugins/mcp-pin/.mcp.json', 'plugins/mcp-pin/README.md', 'plugins/mcp-pin/skills/mcp-pin/SKILL.md', 'plugins/mcp-pin/scripts/check-unprotected.js']) {
+        const txt = fs.readFileSync(path.join(root, f), 'utf8');
+        for (const m of txt.matchAll(/mcp-pin@(\d+\.\d+\.\d+)/g)) assert.strictEqual(m[1], v, f);
+      }
+      for (const f of ['server.json', 'package-lock.json', 'plugins/mcp-pin/plugin.json', 'plugins/mcp-pin/.claude-plugin/plugin.json', 'plugins/mcp-pin/.cursor-plugin/plugin.json']) {
+        assert.strictEqual(JSON.parse(fs.readFileSync(path.join(root, f), 'utf8')).version, v, f);
+      }
+    });
+    t('badge --ci refuses option-like, absolute and parent paths', () => {
+      const { workflow } = require('../src/readme-badge');
+      for (const bad of ['-x', '--x', '/etc/x', '../x', 'a/../../x', './x', 'a//b']) {
+        assert.throws(() => workflow({ config: bad }), /plain relative paths/, bad);
+        assert.throws(() => workflow({ lock: bad }), /plain relative paths/, bad);
+      }
+      assert.ok(workflow({ config: '.vscode/mcp.json' }).includes('--config .vscode/mcp.json'));
+    });
+  }
   process.stdout.write(`\n${pass} passed\n`);
 })();

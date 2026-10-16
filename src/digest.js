@@ -21,6 +21,7 @@ const VERSION = require('../package.json').version;
 const API = process.env.MCP_PIN_API || 'https://mcp-pin.gautamkhosla.com/api/servers.json';
 const SITE = 'https://mcp-pin.gautamkhosla.com';
 const DAY = 86400000;
+const MAX_BODY = 8 * 1024 * 1024;
 
 const name = (s, n = 48) => {
   const t = visible(String(s == null ? '' : s));
@@ -29,10 +30,15 @@ const name = (s, n = 48) => {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
 
 async function fetchPublic(fetchImpl, api) {
-  if (!/^https?:\/\//.test(api)) return JSON.parse(fs.readFileSync(api, 'utf8'));
+  if (/^http:\/\//i.test(api)) throw new Error('MCP_PIN_API must be https');
+  if (!/^https:\/\//i.test(api)) return JSON.parse(fs.readFileSync(api, 'utf8'));
   const r = await fetchImpl(api, { headers: { 'user-agent': 'mcp-pin-digest/' + VERSION }, redirect: 'error', signal: AbortSignal.timeout(15000) });
   if (!r.ok) throw new Error('the public log answered ' + r.status);
-  return r.json();
+  const len = Number(r.headers && r.headers.get ? r.headers.get('content-length') : 0);
+  if (len > MAX_BODY) throw new Error('the public summary is too large');
+  const text = await r.text();
+  if (text.length > MAX_BODY) throw new Error('the public summary is too large');
+  return JSON.parse(text);
 }
 
 function readLockQuiet(file) {

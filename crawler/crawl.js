@@ -73,6 +73,8 @@ function saveState(s) {
 
   process.stderr.write('discovering...\n');
   let servers = await discover({ limit: 250, github: !!process.env.GITHUB_TOKEN });
+  // Gate 16 Oct: nothing after discovery needs the token, and untrusted packages run after this line.
+  delete process.env.GITHUB_TOKEN;
   const optout = loadOptOut();
   if (optout.size) {
     const before = servers.length;

@@ -68,7 +68,7 @@ function findDrift(id) {
   let at = -1;
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
-    if (e && e.type === 'drift' && typeof e.server_id === 'string' && (!id || e.server_id === id)) { at = i; break; }
+    if (e && e.type === 'drift' && typeof e.server_id === 'string' && (!id || e.server_id.toLowerCase() === String(id).toLowerCase())) { at = i; break; }
   }
   if (at === -1) return null;
   const d = entries[at];

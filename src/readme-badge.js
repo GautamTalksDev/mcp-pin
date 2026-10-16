@@ -106,7 +106,8 @@ function validBranch(s) {
 }
 
 function workflow({ lock = 'mcp-pin.lock', config = '.mcp.json', branch = 'main' } = {}) {
-  const arg = (s) => (/^[A-Za-z0-9._/-]+$/.test(s) ? s : null);
+  const arg = (s) => (typeof s === 'string' && /^[A-Za-z0-9._/-]+$/.test(s) && !s.startsWith('-') && !s.startsWith('/') &&
+    !s.split('/').some((p) => p === '..' || p === '.' || p === '') ? s : null);
   if (!arg(lock) || !arg(config)) throw new Error('--lock and --config need plain relative paths (letters, digits, . _ - /)');
   const flags = (config === '.mcp.json' ? '' : ` --config ${config}`) + (lock === 'mcp-pin.lock' ? '' : ` --out ${lock}`);
   return [
