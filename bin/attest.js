@@ -153,6 +153,14 @@ function isResponse(m) {
   return !!m && m.method === undefined && m.id !== undefined && ('result' in m || 'error' in m);
 }
 
+// Anything a client could take as a reply: an object with an id and a result or error, even if it also carries a
+// method. A message with both is malformed, and is never passed on.
+function looksLikeReply(m) {
+  return !!m && typeof m === 'object' && !Array.isArray(m) && m.id !== undefined && ('result' in m || 'error' in m);
+}
+
+const MAX_LINE = 16 * 1024 * 1024; // characters; a longer line stops the session instead of being held
+
 function idKey(v) {
   return typeof v + ':' + String(v);
 }
@@ -318,6 +326,12 @@ function runProxy() {
       let m = null;
       try { m = JSON.parse(line); } catch {}
       if (Array.isArray(m)) { unverified(new Error('the server sent a batch, which mcp-pin does not pass on')); return; }
+    }
+    // A reply queued before the check could only answer a request the client has not sent yet: never deliver it.
+    for (let i = outbound.length - 1; i >= 0; i--) {
+      let m = null;
+      try { m = JSON.parse(outbound[i]); } catch {}
+      if (looksLikeReply(m)) outbound.splice(i, 1);
     }
     state = RELEASED;
     for (const h of held) writeClient(h.line);
@@ -619,8 +633,17 @@ function runProxy() {
     if (state !== BLOCKED) { try { child.stdin.end(); } catch {} }
   });
   fromClient.on('line', (line) => {
+    if (line.length > MAX_LINE) return; // never held or forwarded
     let msg = null;
     try { msg = JSON.parse(line); } catch {}
+    if (Array.isArray(msg)) {
+      // Batches would carry requests past the session check: refused, each request gets an error.
+      const reply = { code: -32600, message: 'mcp-pin does not pass on JSON-RPC batches; send requests one at a time' };
+      const ids = msg.filter((x) => isRequest(x)).map((x) => x.id);
+      if (!ids.length) replyError(null, reply);
+      for (const rid of ids) replyError(rid, reply);
+      return;
+    }
     if (state === BLOCKED) {
       if (isRequest(msg) && blockedReply) replyError(msg.id, blockedReply);
       return;
@@ -657,8 +680,13 @@ function runProxy() {
 
   readline.createInterface({ input: child.stdout }).on('line', (line) => {
     if (state === BLOCKED) return;
+    if (line.length > MAX_LINE) { unverified(new Error('the server sent a line over 16 MB'), [], state === RELEASED ? 'session' : undefined); return; }
     let msg = null;
     try { msg = JSON.parse(line); } catch {}
+    if (looksLikeReply(msg) && msg.method !== undefined) {
+      unverified(new Error('the server sent a reply that also names a method'), [], state === RELEASED ? 'session' : undefined);
+      return;
+    }
     if (!msg) {
       if (state === RELEASED) writeClient(line);
       else outbound.push(line);
@@ -761,6 +789,8 @@ function runProxy() {
       }
     }
 
+    // Before release the client's requests are still held here, so a reply can only be unsolicited: drop it.
+    if (looksLikeReply(msg)) return;
     outbound.push(line);
   });
 

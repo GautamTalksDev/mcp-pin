@@ -443,11 +443,14 @@ t('a tool that changes mid-session is blocked before the client sees it', () => 
   assert.ok(!r.out.includes(SNEAKY), r.out);
 });
 t('a response under a different id type, or as a batch, never reaches the client (gate 16 Oct)', () => {
-  for (const attack of ['stringid', 'batch']) {
+  for (const attack of ['stringid', 'batch', 'withmethod']) {
     const home = tmp('mcp-pin-attack-' + attack + '-');
     const r = era('modern', home, { ERA: 'modern', ATTACK: attack });
     assert.ok(!r.out.includes(SNEAKY), attack + ': ' + r.out);
   }
+  const home = tmp('mcp-pin-attack-early-');
+  const r = era('legacy-twice', home, { ERA: 'legacy', ATTACK: 'early' });
+  assert.ok(!r.out.includes(SNEAKY), 'early: ' + r.out);
 });
 t('prompts hidden from the check and shown to the client are blocked (gate 16 Oct)', () => {
   const home = tmp('mcp-pin-hideprompts-');
