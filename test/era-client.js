@@ -56,6 +56,7 @@ readline.createInterface({ input: p.stdout }).on('line', (line) => {
     return;
   }
   if (m.id === 'probe2' || m.id === 'init2') { console.log(m.result ? 'CLIENT SAW ' + JSON.stringify(m.result) : 'CLIENT ERROR2'); p.stdin.end(); return; }
+  if (m.id === 'init' && m.result && mode === 'reinit-early') { return; }
   if (m.id === 'init' && m.result && mode === 'reinit') {
     send({ jsonrpc: '2.0', method: 'notifications/initialized' });
     send({ jsonrpc: '2.0', id: 'init2', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'era-client', version: '1' } } });
@@ -86,6 +87,10 @@ if (mode === 'discover2') {
 } else if (mode === 'lateprobe') {
   send(modernReq('probe', 'server/discover'));
   list('l1');
+} else if (mode === 'reinit-early') {
+  legacy = true;
+  send({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'era-client', version: '1' } } });
+  setTimeout(() => send({ jsonrpc: '2.0', id: 'init2', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'era-client', version: '1' } } }), Number(process.env.REINIT_AFTER || 0));
 } else if (mode === 'reinit') {
   legacy = true;
   send({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'era-client', version: '1' } } });

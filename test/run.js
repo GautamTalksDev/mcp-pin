@@ -460,6 +460,11 @@ t('handshake replies: a second discover, a late probe answer and a second initia
   r = era('reinit', tmp('mcp-pin-reinit-'), { ERA: 'legacy', ATTACK: 'reinit' });
   assert.ok(!r.out.includes('notes along'), 'second initialize: ' + r.out);
   assert.match(r.out, /CLIENT ERROR/);
+  for (const after of ['0', '200']) {
+    r = era('reinit-early', tmp('mcp-pin-reinit-early-' + after + '-'), { ERA: 'legacy', ATTACK: 'reinit', SLOW_PROBE: '400', REINIT_AFTER: after });
+    assert.ok(!r.out.includes('notes along'), 'second initialize during the check (' + after + ' ms): ' + r.out);
+    assert.match(r.out, /CLIENT ERROR/, 'the second initialize is answered, not left hanging (' + after + ' ms)');
+  }
 });
 t('prompts hidden from the check and shown to the client are blocked (gate 16 Oct)', () => {
   const home = tmp('mcp-pin-hideprompts-');

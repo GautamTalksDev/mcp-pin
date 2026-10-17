@@ -258,6 +258,7 @@ function runProxy() {
   const held = [];             // server responses to client requests, held until verified
   const discovers = new Map(); // client server/discover probes forwarded before verification
   const watched = new Map();
+  let initSent = false; // the one initialize this session forwards
   const outstanding = new Set(); // every client request id in flight, as type:value   // client request id -> method, for responses checked before delivery
   const pending = new Map();   // mcp-pin's own requests
   // A checked response that repeats a JSON member name could show the client
@@ -304,6 +305,8 @@ function runProxy() {
   // Forward a client line to the server, remembering requests whose
   // responses must be checked before the client sees them.
   function forward(line, msg) {
+    // only the first initialize ever reaches the server: a later one would bring new instructions past the check
+    if (isRequest(msg) && msg.method === 'initialize') { replyError(msg.id, { code: -32600, message: 'mcp-pin: this session is already initialized; restart the server to initialize again' }); return; }
     if (isRequest(msg)) outstanding.add(idKey(msg.id));
     if (isRequest(msg) && WATCHED.has(msg.method)) watched.set(idKey(msg.id), msg.method);
     child.stdin.write(line + '\n');
@@ -665,16 +668,13 @@ function runProxy() {
       return;
     }
     if (state === RELEASED) {
-      if (isRequest(msg) && msg.method === 'initialize') {
-        // a second handshake would bring new instructions past the check
-        replyError(msg.id, { code: -32600, message: 'mcp-pin: this session is already initialized; restart the server to initialize again' });
-        return;
-      }
       forward(line, msg);
       return;
     }
     if (state === INIT && isRequest(msg)) {
       if (msg.method === 'initialize') {
+        if (initSent) { replyError(msg.id, { code: -32600, message: 'mcp-pin: this session is already initialized; restart the server to initialize again' }); return; }
+        initSent = true;
         era = 'legacy';
         sendToServer(msg);
         return;
