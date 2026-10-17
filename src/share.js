@@ -40,8 +40,8 @@ function peek(id) {
 // Items from a diff the proxy would print: one per changed definition, most
 // serious first, with its labels.
 function itemsOf(drift) {
-  return summarize(drift).map((s) => ({
-    name: s.name,
+  return summarize(drift).map((s, i) => ({
+    name: s.isNew ? `(new item ${i + 1})` : s.name,
     what: s.name === 'server instructions' ? 'instructions' : s.name.startsWith('prompt ') ? 'prompt' : 'tool',
     level: s.level,
     labels: s.labels.map((l) => ({ key: l.key, level: l.level, label: l.label })),

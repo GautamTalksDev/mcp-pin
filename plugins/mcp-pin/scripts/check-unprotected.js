@@ -19,7 +19,8 @@ function scan(map) {
   for (const [name, e] of Object.entries(map || {})) {
     if (!e || typeof e.command !== 'string' || e.url || (e.type && e.type !== 'stdio')) continue;
     const args = Array.isArray(e.args) ? e.args : [];
-    const wrapped = e.command === 'mcp-pin' || args.some((a) => typeof a === 'string' && /^mcp-pin(@|$)/.test(a));
+    const i = args.findIndex((a) => typeof a === 'string' && /^mcp-pin(@[\w.-]+)?$/.test(a));
+    const wrapped = e.command === 'mcp-pin' || (i !== -1 && args.slice(0, i).every((a) => typeof a === 'string' && a.startsWith('-')) && (args.includes('--', i) || args[i + 1] === 'lookup'));
     if (!wrapped) unprotected.add(name);
   }
 }

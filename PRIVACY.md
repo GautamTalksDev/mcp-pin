@@ -11,7 +11,8 @@ mcp-pin collects no personal data. It has no accounts, no telemetry, no analytic
 - **The Claude Code plugin.** Its SessionStart check reads `~/.claude.json` and `.mcp.json` to list servers that run without mcp-pin. It makes no network request and only prints the server names in your session.
 - **Network requests mcp-pin makes, and only these:**
   - `mcp-pin lookup` and `mcp-pin digest` fetch the public log summary from `https://mcp-pin.gautamkhosla.com/api/servers.json`. The request is a plain GET with a user agent that names the command and its version; it carries no identifier and no information about your servers, and the matching happens on your machine. `mcp-pin digest --offline` skips it. `lookup` reads your local pins, which creates `~/.mcp-pin` (private folder) if it does not exist yet.
-  - Package pinning (`lock`, and the proxy with `--lock`) asks the npm registry (`registry.npmjs.org`, or the registry you configured) or PyPI (`pypi.org`) for the version and digest of the package you pinned.
+  - The GitHub Action (`action/`) reads and writes one pull request comment through the GitHub API, with the workflow token.
+  - Package pinning (`lock`) asks the npm registry (`registry.npmjs.org`, or the registry you configured) or PyPI (`pypi.org`) for the version and digest of the package you pinned.
   - MCP servers you run through the proxy talk to whatever they talk to. mcp-pin passes their traffic through and does not send it anywhere else.
 - `npx` downloads mcp-pin itself from npm. npm's own privacy policy covers that.
 

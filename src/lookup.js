@@ -189,8 +189,9 @@ function changeSummary(args) {
   if (!p.pending) return { text: `${safeName(p.label)} has no change waiting for review.`, structured: { id, pending: false, changes: [] } };
   const { diffDefinitions } = require('./definitions');
   const { summarize } = require('./classify');
-  const changes = summarize(diffDefinitions(p, p.pending)).map((s) => ({
-    name: safeName(s.name.replace(/^prompt /, '')) || 'server instructions',
+  const changes = summarize(diffDefinitions(p, p.pending)).map((s, i) => ({
+    // a name the approved version did not have is the server's new text: numbered, never repeated
+    name: s.isNew ? `(new item ${i + 1})` : (safeName(s.name.replace(/^prompt /, '')) || 'server instructions'),
     kind: s.name.startsWith('prompt ') ? 'prompt' : s.name === 'server instructions' ? 'instructions' : 'tool',
     level: s.level,
     labels: s.labels.map((l) => l.key),

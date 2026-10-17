@@ -71,11 +71,16 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: crawl-data
-          path: data
+          path: ${{ runner.temp }}/crawl
 
       # The log may only grow, and state files must have their expected shape, before anything is signed.
+      # Only these four files are taken from the crawl job; anything else in its artifact is ignored.
       - name: Append-only check
-        run: node crawler/append-check.js "$RUNNER_TEMP/committed" data
+        run: |
+          node crawler/append-check.js "$RUNNER_TEMP/committed" "$RUNNER_TEMP/crawl"
+          for f in log.ndjson state.json last-crawl.json crawls.ndjson; do
+            test -f "$RUNNER_TEMP/crawl/$f" && ! test -L "$RUNNER_TEMP/crawl/$f" && cp "$RUNNER_TEMP/crawl/$f" "data/$f"
+          done
 
       - name: Sign the log head
         env:

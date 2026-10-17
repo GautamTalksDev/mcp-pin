@@ -123,6 +123,7 @@ function probeStdio(install, { timeoutMs = 45000, env = {} } = {}) {
       if (stdoutBytes > LIMITS.MAX_TOOLSET_BYTES) return finish({ ok: false, error: 'stdout flood' });
       let m;
       try { m = JSON.parse(line); } catch { return; }
+      if (!m || typeof m !== 'object' || Array.isArray(m)) return; // null, numbers, arrays: not a message
       if (m.id === 1 && m.result) {
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
         collectAllTools(sendRequest).then((tools) => {

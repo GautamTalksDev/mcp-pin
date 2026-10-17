@@ -85,7 +85,14 @@ async function safeFetch(url, init = {}, opts = {}) {
     }
 
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
-      current = new URL(res.headers.get('location'), current).toString();
+      const next = new URL(res.headers.get('location'), current);
+      if (next.origin !== new URL(current).origin && init && init.headers) {
+        // credentials never follow a redirect to another origin
+        const h = Object.assign({}, init.headers);
+        for (const k of Object.keys(h)) if (/^(authorization|cookie)$/i.test(k)) delete h[k];
+        init = Object.assign({}, init, { headers: h });
+      }
+      current = next.toString();
       continue;
     }
 

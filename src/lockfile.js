@@ -182,8 +182,11 @@ function readLock(file) {
 // A name match wins even when the command differs (a path that is not the
 // same on every machine, say): the lock pins what the model reads, and
 // mcp-pin lock --check reports command changes in review.
-function findEntry(lock, name, id) {
-  if (name && lock.servers[name]) return lock.servers[name];
+function findEntry(lock, name, id, strict = false) {
+  const own = name && Object.hasOwn(lock.servers, name) ? lock.servers[name] : null;
+  // under --only-locked a name alone is not enough for an entry with no package record: the command must match too
+  if (own && (!strict || own.package || own.id === id)) return own;
+  if (own && strict) return null;
   for (const e of Object.values(lock.servers)) if (e && e.id === id) return e;
   return null;
 }

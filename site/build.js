@@ -535,7 +535,8 @@ For anything you would rather not discuss in public, my contact details are on m
   };
   const reports = (() => {
     try { return fs.readdirSync(path.join(DATA, 'reports')).filter((f) => /^\d{4}-\d{2}\.json$/.test(f)).sort().reverse(); } catch { return []; }
-  })().map((f) => JSON.parse(fs.readFileSync(path.join(DATA, 'reports', f), 'utf8')));
+  })().map((f) => JSON.parse(fs.readFileSync(path.join(DATA, 'reports', f), 'utf8')))
+    .filter((r) => r && typeof r.month === 'string' && /^\d{4}-\d{2}$/.test(r.month) && Array.isArray(r.servers) && r.changes && r.coverage);
   if (reports.length) {
     fs.mkdirSync(path.join(OUT, 'reports'), { recursive: true });
     for (const r of reports) {
@@ -556,8 +557,8 @@ For anything you would rather not discuss in public, my contact details are on m
 <div class="right"><div class="meta">tools: ${esc(bits.join('; ') || 'definitions changed')}</div></div></div>`;
       }).join('\n');
       const labels = REPORT_LABELS.filter(([k]) => ch.labels[k])
-        .map(([k, text]) => `<div class="row"><div class="nm">${esc(text)}</div><div class="right"><b>${ch.labels[k]}</b></div></div>`).join('\n');
-      const gaps = r.coverage.gaps.map((g) => `<p class="body">No crawl ran from ${esc(longDate(g.from))} to ${esc(longDate(g.to))}: ${esc(g.note)}. A change first seen after that gap happened at some point inside it.</p>`).join('\n');
+        .map(([k, text]) => `<div class="row"><div class="nm">${esc(text)}</div><div class="right"><b>${Number(ch.labels[k]) || 0}</b></div></div>`).join('\n');
+      const gaps = (Array.isArray(r.coverage.gaps) ? r.coverage.gaps : []).map((g) => `<p class="body">No crawl ran from ${esc(longDate(g.from))} to ${esc(longDate(g.to))}: ${esc(g.note)}. A change first seen after that gap happened at some point inside it.</p>`).join('\n');
       fs.writeFileSync(path.join(OUT, 'reports', r.month + '.json'), JSON.stringify(r, null, 2));
       fs.writeFileSync(path.join(OUT, 'reports', r.month + '.html'), page(title, `
 <main id="main"><div class="page-head"><div class="wrap">

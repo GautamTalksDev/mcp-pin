@@ -210,7 +210,7 @@ function runProxy() {
   if (lockFlag) {
     const lf = require('../src/lockfile');
     try {
-      lockEntry = lf.findEntry(lf.readLock(path.resolve(lockFlag)), nameFlag, id);
+      lockEntry = lf.findEntry(lf.readLock(path.resolve(lockFlag)), nameFlag, id, flags.includes('--only-locked'));
       if (lockEntry) lockPin = lf.asPin(lockEntry);
       else if (flags.includes('--only-locked')) {
         // An organisation's policy: only servers the lock approved may run.
@@ -259,6 +259,7 @@ function runProxy() {
   const discovers = new Map(); // client server/discover probes forwarded before verification
   const watched = new Map();
   let initSent = false; // the one initialize this session forwards
+  let initId = null;
   const outstanding = new Set(); // every client request id in flight, as type:value   // client request id -> method, for responses checked before delivery
   const pending = new Map();   // mcp-pin's own requests
   // A checked response that repeats a JSON member name could show the client
@@ -305,6 +306,11 @@ function runProxy() {
   // Forward a client line to the server, remembering requests whose
   // responses must be checked before the client sees them.
   function forward(line, msg) {
+    if (isRequest(msg) && outstanding.has(idKey(msg.id))) {
+      // a reused id would let one reply be checked as the other request's method
+      replyError(msg.id, { code: -32600, message: 'mcp-pin: that request id is already in use' });
+      return;
+    }
     // only the first initialize ever reaches the server: a later one would bring new instructions past the check
     if (isRequest(msg) && msg.method === 'initialize') { replyError(msg.id, { code: -32600, message: 'mcp-pin: this session is already initialized; restart the server to initialize again' }); return; }
     if (isRequest(msg)) outstanding.add(idKey(msg.id));
@@ -684,6 +690,7 @@ function runProxy() {
       if (msg.method === 'initialize') {
         if (initSent) { replyError(msg.id, { code: -32600, message: 'mcp-pin: this session is already initialized; restart the server to initialize again' }); return; }
         initSent = true;
+        initId = idKey(msg.id);
         era = 'legacy';
         sendToServer(msg);
         return;
@@ -711,6 +718,7 @@ function runProxy() {
   readline.createInterface({ input: child.stdout }).on('line', (line) => {
     if (state === BLOCKED) return;
     if (line.length > MAX_LINE) { unverified(new Error('the server sent a line over 16 MB'), [], state === RELEASED ? 'session' : undefined); return; }
+    if (line.charCodeAt(0) === 0xfeff) line = line.slice(1); // a byte order mark is not part of the message
     let msg = null;
     try { msg = JSON.parse(line); } catch {}
     if (looksLikeReply(msg) && msg.method !== undefined) {
@@ -721,6 +729,18 @@ function runProxy() {
       // Not strict JSON (NaN, comments, trailing commas, log text): a lenient client could still read it as a reply,
       // so it is never passed on, in any state.
       if (line.trim()) process.stderr.write('mcp-pin: dropped a line from the server that is not strict JSON\n');
+      // If it looks like the answer to a pending request, that request gets an error instead of waiting forever.
+      const m = /"id"\s*:\s*("((?:[^"\\]|\\.)*)"|-?\d+(?:\.\d+)?)/.exec(line);
+      if (m) {
+        const id = m[2] !== undefined ? m[2] : Number(m[1]);
+        const k = idKey(id);
+        if (typeof id === 'string' && pending.has(id)) {
+          const p = pending.get(id); pending.delete(id); p.reject(new Error('the server answered the check with a line that is not strict JSON'));
+        } else if (state === RELEASED && outstanding.has(k)) {
+          outstanding.delete(k); watched.delete(k);
+          replyError(id, { code: UNVERIFIED_CODE, message: 'mcp-pin: the server answered with a line that is not strict JSON (for example NaN), so it was not passed on' });
+        }
+      }
       return;
     }
 
@@ -771,7 +791,7 @@ function runProxy() {
             try {
               store.append({
                 type: 'drift', server_id: id, label, mid_session: true, method,
-                changed: drift.map((d) => d.what + ':' + (d.name || 'instructions')),
+                changed: drift.map((d, i) => d.what + ':' + (d.kind === 'added' ? `(new item ${i + 1})` : (d.name || 'instructions'))),
               });
             } catch {}
             halt(drift, 'session', [msg.id]);
@@ -813,10 +833,16 @@ function runProxy() {
         startVerify('legacy', null, { msg });
         return;
       }
-      if (msg.error) {
+      if (msg.error && !('result' in msg) && idKey(msg.id) === initId) {
         // The server refused initialize. Nothing to verify; the client sees why, and may retry with another version.
         initSent = false;
+        initId = null;
         writeClient(line);
+        return;
+      }
+      if (msg.result && idKey(msg.id) === initId) {
+        // an initialize answer without a protocol version cannot be verified: say so instead of leaving the client waiting
+        unverified(new Error('the server answered initialize without a protocol version'), [msg.id]);
         return;
       }
     }

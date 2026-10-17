@@ -448,6 +448,10 @@ t('a response under a different id type, or as a batch, never reaches the client
     const r = era('modern', home, { ERA: 'modern', ATTACK: attack });
     assert.ok(!r.out.includes(SNEAKY), attack + ': ' + r.out);
   }
+  {
+    const rn = era('modern', tmp('mcp-pin-attack-nan2-'), { ERA: 'modern', ATTACK: 'nan' });
+    assert.match(rn.out, /CLIENT ERROR .*not strict JSON/, 'a non-strict reply gets an error, not silence: ' + rn.out);
+  }
   const home = tmp('mcp-pin-attack-early-');
   const r = era('legacy-twice', home, { ERA: 'legacy', ATTACK: 'early' });
   assert.ok(!r.out.includes(SNEAKY), 'early: ' + r.out);
@@ -2047,6 +2051,17 @@ t('html special characters are escaped in server pages', () => {
       assert.strictEqual(fs.readFileSync(outside, 'utf8'), 'keep');
       lf.writeLock(path.join(proj, 'new.lock'), {});
       assert.ok(fs.readFileSync(path.join(proj, 'new.lock'), 'utf8').includes('lockfileVersion'));
+    });
+    t('gate 16 Oct round 13: wrap detection, strict lock match, own-property names', () => {
+      const { isWrapped } = require('../src/wrap');
+      assert.strictEqual(isWrapped({ command: 'uvx', args: ['foo', '--profile', 'mcp-pin'] }), false);
+      assert.strictEqual(isWrapped({ command: 'npx', args: ['-y', 'mcp-pin@0.3.0', '--name', 'x', '--', 'node', 's.js'] }), true);
+      assert.strictEqual(isWrapped({ command: 'npx', args: ['-y', 'mcp-pin@0.3.0', 'lookup'] }), true);
+      const lf = require('../src/lockfile');
+      const lock = { servers: { files: { id: 'aaaa', tools: [] } } };
+      assert.ok(lf.findEntry(lock, 'files', 'bbbb'));
+      assert.strictEqual(lf.findEntry(lock, 'files', 'bbbb', true), null, 'under --only-locked the command must match');
+      assert.strictEqual(lf.findEntry(lock, 'constructor', 'cccc'), null);
     });
     t('the block error names no tool the server just added', () => {
       const { summarize } = require('../src/classify');

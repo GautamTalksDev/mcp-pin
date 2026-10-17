@@ -55,7 +55,10 @@ function isStdio(entry) {
 
 function isWrapped(entry) {
   const a = Array.isArray(entry.args) ? entry.args : [];
-  return entry.command === 'mcp-pin' || a.some((x) => typeof x === 'string' && /^mcp-pin(@|$)/.test(x));
+  if (entry.command === 'mcp-pin') return a.includes('--') || a[0] === 'lookup';
+  // the wrapper's own shape: mcp-pin[@version] as the package npx runs, then the proxied command after "--"
+  const i = a.findIndex((x) => typeof x === 'string' && /^mcp-pin(@[\w.-]+)?$/.test(x));
+  return i !== -1 && a.slice(0, i).every((x) => typeof x === 'string' && x.startsWith('-')) && (a.includes('--', i) || a[i + 1] === 'lookup');
 }
 
 // extra: proxy flags for this file, such as ['--lock', 'mcp-pin.lock'] for a project.
