@@ -197,6 +197,12 @@ function writeLock(file, servers) {
   // write through a link, keep the file's mode, never leave a temp file behind
   let target = file, mode = 0o644;
   try { target = fs.realpathSync(file); mode = fs.statSync(target).mode & 0o777; } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  // a lockfile that is a link out of the project (a cloned repo could point it at ~/.bashrc) is refused, never written through
+  if (target !== path.resolve(file)) {
+    const root = fs.realpathSync(path.dirname(path.resolve(file)));
+    const rel = path.relative(root, target);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(file + ' is a link to a file outside this folder; refusing to write it');
+  }
   const tmp = target + '.' + process.pid + '.tmp';
   try {
     fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + '\n', { mode, flag: 'wx' });

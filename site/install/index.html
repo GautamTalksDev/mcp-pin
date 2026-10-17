@@ -129,7 +129,9 @@ claude plugin install mcp-pin@mcp-pin</pre>
     if (cur || has) out.push(cur);
     return out;
   }
-  function safeName(s) { return String(s || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64) || 'server'; }
+  function safeName(s) { return String(s || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || 'server'; }
+  // POSIX shell quoting: anything that is not plainly safe goes in single quotes, so a shared link cannot add $( ), ;, | or >
+  function shq(p) { p = String(p); return /^[A-Za-z0-9_@%+=:,.\/-]+$/.test(p) ? p : "'" + p.replace(/'/g, "'\\''") + "'"; }
 
   var lookup = { command: 'npx', args: ['-y', PKG, 'lookup'] };
   $('lookup-cursor').href = cursorLink('mcp-pin', lookup);
@@ -143,7 +145,7 @@ claude plugin install mcp-pin@mcp-pin</pre>
     var cfg = { command: 'npx', args: ['-y', PKG, '--name', name, '--'].concat(parts) };
     $('srv-cursor').href = cursorLink(name, cfg);
     $('srv-vscode').href = vscodeLink(name, cfg);
-    $('srv-claude').textContent = 'claude mcp add ' + name + ' -- npx -y ' + PKG + ' --name ' + name + ' -- ' + parts.map(function (p) { return /\s/.test(p) ? JSON.stringify(p) : p; }).join(' ');
+    $('srv-claude').textContent = 'claude mcp add ' + name + ' -- npx -y ' + PKG + ' --name ' + name + ' -- ' + parts.map(shq).join(' ');
     var one = {}; one[name] = cfg;
     $('srv-json').textContent = JSON.stringify({ mcpServers: one }, null, 2);
     $('srv-toml').textContent = '[mcp_servers.' + name + ']\ncommand = "npx"\nargs = ' + JSON.stringify(cfg.args);

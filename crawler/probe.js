@@ -47,6 +47,17 @@ function initMsg(id) {
 
 // ---------------------------------------------------------------- stdio
 
+// Every probed server runs in its own process group; if the crawler is stopped, they are stopped with it.
+const LIVE = new Set();
+let reaper = false;
+function reapAll() { for (const pid of LIVE) { try { process.kill(-pid, 'SIGKILL'); } catch {} } LIVE.clear(); }
+function armReaper() {
+  if (reaper || process.platform === 'win32') return;
+  reaper = true;
+  process.on('exit', reapAll);
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(sig, () => { reapAll(); process.exit(128 + (sig === 'SIGINT' ? 2 : sig === 'SIGTERM' ? 15 : 1)); });
+}
+
 function probeStdio(install, { timeoutMs = 45000, env = {} } = {}) {
   // The environment a listing was taken under is part of the observation:
   // a server may register different tools under different variables. The
@@ -72,6 +83,7 @@ function probeStdio(install, { timeoutMs = 45000, env = {} } = {}) {
       return resolve({ ok: false, error: 'spawn: ' + e.message });
     }
 
+    if (child.pid && process.platform !== 'win32') { armReaper(); LIVE.add(child.pid); }
     let errBuf = '';
     if (child.stderr) child.stderr.on('data', (d) => { if (errBuf.length < 4000) errBuf += d.toString(); });
 
@@ -80,6 +92,7 @@ function probeStdio(install, { timeoutMs = 45000, env = {} } = {}) {
       if (done) return;
       done = true;
       try { if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGKILL'); } catch {}
+      LIVE.delete(child.pid);
       try { child.kill('SIGKILL'); } catch {}
       resolve(r);
     };
