@@ -249,7 +249,8 @@ function runProxy() {
   const outbound = [];         // server lines held until the server is verified
   const held = [];             // server responses to client requests, held until verified
   const discovers = new Map(); // client server/discover probes forwarded before verification
-  const watched = new Map();   // client request id -> method, for responses checked before delivery
+  const watched = new Map();
+  const outstanding = new Set(); // every client request id in flight, as type:value   // client request id -> method, for responses checked before delivery
   const pending = new Map();   // mcp-pin's own requests
   // A checked response that repeats a JSON member name could show the client
   // a copy the check never read (JSON.parse keeps the last; some parsers keep
@@ -274,7 +275,8 @@ function runProxy() {
   }
 
   function sendRequest(method, params) {
-    const rid = 'mcp-pin-' + process.pid + '-' + (++probeSeq);
+    ++probeSeq;
+    const rid = require('crypto').randomUUID(); // not recognisable as mcp-pin's own check
     if (era === 'modern') params = Object.assign({}, params, { _meta: Object.assign({}, meta) });
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -294,6 +296,7 @@ function runProxy() {
   // Forward a client line to the server, remembering requests whose
   // responses must be checked before the client sees them.
   function forward(line, msg) {
+    if (isRequest(msg)) outstanding.add(idKey(msg.id));
     if (isRequest(msg) && WATCHED.has(msg.method)) watched.set(idKey(msg.id), msg.method);
     child.stdin.write(line + '\n');
   }
@@ -310,6 +313,12 @@ function runProxy() {
   }
 
   function release() {
+    // A batch from the server is never delivered: its elements would skip the per-response checks.
+    for (const line of outbound) {
+      let m = null;
+      try { m = JSON.parse(line); } catch {}
+      if (Array.isArray(m)) { unverified(new Error('the server sent a batch, which mcp-pin does not pass on')); return; }
+    }
     state = RELEASED;
     for (const h of held) writeClient(h.line);
     held.length = 0;
@@ -547,8 +556,10 @@ function runProxy() {
       return out;
     };
     if (method === 'tools/list' && Array.isArray(result.tools)) return page(pinned.tools, result.tools, 'tool');
-    if (method === 'prompts/list' && Array.isArray(result.prompts) && pinned.prompts !== undefined) {
-      return page(pinned.prompts, result.prompts, 'prompt');
+    if (method === 'prompts/list' && Array.isArray(result.prompts)) {
+      // A server that would not list its prompts to the check has no prompt pin: any prompt it now shows the client
+      // is unreviewed, so it counts as added.
+      return page(pinned.prompts || [], result.prompts, 'prompt');
     }
     if (method === 'server/discover' && pinned.instructionsHash !== undefined) {
       const text = typeof result.instructions === 'string' ? result.instructions : null;
@@ -672,8 +683,23 @@ function runProxy() {
     }
 
     if (state === RELEASED) {
+      if (Array.isArray(msg)) {
+        unverified(new Error('the server sent a batch, which mcp-pin does not pass on'), [], 'session');
+        return;
+      }
       if (isResponse(msg)) {
         const k = idKey(msg.id);
+        if (!outstanding.has(k)) {
+          // Not an answer to anything the client asked with exactly this id. One that only looks like a pending id
+          // ("2" for 2) could be matched by a lenient client, so the session stops; anything else is dropped.
+          const loose = [...outstanding].some((o) => {
+            const v = o.slice(o.indexOf(':') + 1);
+            return v === String(msg.id) || (v !== '' && Number(v) === Number(msg.id));
+          });
+          if (loose) unverified(new Error('a response id did not match its request'), [], 'session');
+          return;
+        }
+        outstanding.delete(k);
         const method = watched.get(k);
         if (method) {
           watched.delete(k);

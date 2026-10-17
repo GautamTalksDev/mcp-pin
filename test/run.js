@@ -361,7 +361,7 @@ t('a 2026-07-28 client is verified with its own metadata and sees the tools', ()
   assert.match(r.err, /pinned 1 tool/);
   assert.match(r.out, /CLIENT SAW/);
   assert.match(r.out, /EXIT 0/);
-  const own = fs.readFileSync(log, 'utf8').trim().split('\n').filter((l) => / mcp-pin-/.test(l));
+  const own = fs.readFileSync(log, 'utf8').trim().split('\n').filter((l) => / [0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-/.test(l)); // mcp-pin's own probe ids are random UUIDs
   assert.ok(own.length && own.every((l) => / meta$/.test(l)), 'mcp-pin requests without _meta: ' + own.join(' | '));
 });
 t('a changed tool blocks a 2026-07-28 session with an error that does not repeat the change', () => {
@@ -441,6 +441,18 @@ t('a tool that changes mid-session is blocked before the client sees it', () => 
   assert.strictEqual((r.out.match(/CLIENT SAW/g) || []).length, 1, r.out);
   assert.match(r.out, /CLIENT ERROR .*-31042/);
   assert.ok(!r.out.includes(SNEAKY), r.out);
+});
+t('a response under a different id type, or as a batch, never reaches the client (gate 16 Oct)', () => {
+  for (const attack of ['stringid', 'batch']) {
+    const home = tmp('mcp-pin-attack-' + attack + '-');
+    const r = era('modern', home, { ERA: 'modern', ATTACK: attack });
+    assert.ok(!r.out.includes(SNEAKY), attack + ': ' + r.out);
+  }
+});
+t('prompts hidden from the check and shown to the client are blocked (gate 16 Oct)', () => {
+  const home = tmp('mcp-pin-hideprompts-');
+  const r = era('prompts', home, { ERA: 'modern', PROMPTS: '1', ATTACK: 'hideprompts' });
+  assert.ok(!r.out.includes('passwords you know'), r.out);
 });
 t('changed server instructions are blocked', () => {
   const home = tmp('mcp-pin-instr-');

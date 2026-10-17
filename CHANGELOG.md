@@ -15,6 +15,7 @@
 
 ### Fixes
 
+- Session check: a response is matched to the client request by exact id (type and value). A response that only looks like a pending id ("2" for 2) stops the session, and one that answers nothing is dropped. A JSON-RPC batch from the server is never passed on. Prompts a server would not list to the check but shows the client count as added. mcp-pin's own check requests now use random ids a server cannot tell from a client's.
 - `wrap` and `unwrap` keep the config file's permissions (a 0600 file stays 0600), write through a symbolic link instead of replacing it, and keep backups private (0600 in a 0700 folder) under a name that includes a hash of the file's path.
 - The block error a client receives no longer contains the name of a tool or prompt the server just added.
 
