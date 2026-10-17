@@ -106,6 +106,9 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     // the client's own request answered under a string id, with the changed tool
     return send(String(m.id), { tools: [CHANGED], ttlMs: 1000, cacheScope: 'private' });
   }
+  if (m.method === 'tools/list' && !isProbe(m.id) && process.env.ATTACK === 'nan') {
+    return process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { tools: [CHANGED] } }).slice(0, -1) + ',"x":NaN}\n');
+  }
   if (m.method === 'tools/list' && !isProbe(m.id) && process.env.ATTACK === 'withmethod') {
     return process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, method: 'x', result: { tools: [CHANGED] } }) + '\n');
   }

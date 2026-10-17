@@ -594,6 +594,10 @@ function runProxy() {
       // is unreviewed, so it counts as added.
       return page(pinned.prompts || [], result.prompts, 'prompt');
     }
+    if (method === 'server/discover' && result.instructions !== undefined && result.instructions !== null && typeof result.instructions !== 'string') {
+      // instructions that are not text cannot be compared, and a lenient client might still show them to the model
+      return [{ kind: 'instructions', oldText: pinned.instructions, newText: null }];
+    }
     if (method === 'server/discover' && pinned.instructionsHash !== undefined) {
       const text = typeof result.instructions === 'string' ? result.instructions : null;
       if ((text === null ? null : sha256(text)) !== pinned.instructionsHash) {
@@ -655,6 +659,11 @@ function runProxy() {
     if (line.length > MAX_LINE) return; // never held or forwarded
     let msg = null;
     try { msg = JSON.parse(line); } catch {}
+    if (msg && typeof msg === 'object' && !Array.isArray(msg) && msg.id !== undefined && msg.id !== null && typeof msg.id !== 'string' && typeof msg.id !== 'number') {
+      // ids must be strings or numbers (JSON-RPC); anything else could collide with another request's id
+      replyError(null, { code: -32600, message: 'mcp-pin: request ids must be strings or numbers' });
+      return;
+    }
     if (Array.isArray(msg)) {
       // Batches would carry requests past the session check: refused, each request gets an error.
       const reply = { code: -32600, message: 'mcp-pin does not pass on JSON-RPC batches; send requests one at a time' };
@@ -708,9 +717,10 @@ function runProxy() {
       unverified(new Error('the server sent a reply that also names a method'), [], state === RELEASED ? 'session' : undefined);
       return;
     }
-    if (!msg) {
-      if (state === RELEASED) writeClient(line);
-      else outbound.push(line);
+    if (msg === null || typeof msg !== 'object') {
+      // Not strict JSON (NaN, comments, trailing commas, log text): a lenient client could still read it as a reply,
+      // so it is never passed on, in any state.
+      if (line.trim()) process.stderr.write('mcp-pin: dropped a line from the server that is not strict JSON\n');
       return;
     }
 
@@ -804,7 +814,8 @@ function runProxy() {
         return;
       }
       if (msg.error) {
-        // The server refused initialize. Nothing to verify; the client sees why.
+        // The server refused initialize. Nothing to verify; the client sees why, and may retry with another version.
+        initSent = false;
         writeClient(line);
         return;
       }
