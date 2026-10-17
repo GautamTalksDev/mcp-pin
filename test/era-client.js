@@ -42,6 +42,8 @@ readline.createInterface({ input: p.stdout }).on('line', (line) => {
   try { m = JSON.parse(line); } catch { return; }
   if (m.error) console.log('CLIENT ERROR', JSON.stringify(m.error));
 
+  if (m.id === 'probe' && mode === 'lateprobe') { console.log('PROBE ANSWERED'); return; }
+  if (m.id === 'probe' && mode === 'discover2') { return; }
   if (m.id === 'probe') {
     if (m.result) {
       if (mode === 'prompts') send(modernReq('p1', 'prompts/list'));
@@ -51,6 +53,12 @@ readline.createInterface({ input: p.stdout }).on('line', (line) => {
       legacy = true;
       send({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'era-client', version: '1' } } });
     }
+    return;
+  }
+  if (m.id === 'probe2' || m.id === 'init2') { console.log(m.result ? 'CLIENT SAW ' + JSON.stringify(m.result) : 'CLIENT ERROR2'); p.stdin.end(); return; }
+  if (m.id === 'init' && m.result && mode === 'reinit') {
+    send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    send({ jsonrpc: '2.0', id: 'init2', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'era-client', version: '1' } } });
     return;
   }
   if (m.id === 'init' && m.result) {
@@ -72,7 +80,16 @@ p.on('exit', (code) => {
 });
 p.stdin.on('error', () => {});
 
-if (mode === 'legacy-twice') {
+if (mode === 'discover2') {
+  send(modernReq('probe', 'server/discover'));
+  send(modernReq('probe2', 'server/discover'));
+} else if (mode === 'lateprobe') {
+  send(modernReq('probe', 'server/discover'));
+  list('l1');
+} else if (mode === 'reinit') {
+  legacy = true;
+  send({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'era-client', version: '1' } } });
+} else if (mode === 'legacy-twice') {
   legacy = true;
   send({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'era-client', version: '1' } } });
 } else if (mode === 'direct') {

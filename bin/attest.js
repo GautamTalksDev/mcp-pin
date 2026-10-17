@@ -333,6 +333,22 @@ function runProxy() {
       try { m = JSON.parse(outbound[i]); } catch {}
       if (looksLikeReply(m)) outbound.splice(i, 1);
     }
+    // Every held handshake reply (a second server/discover, a late probe answer) carries instructions to the model:
+    // each one is checked against the pin, not only the first.
+    for (const h of held) {
+      const r = h.msg && h.msg.result;
+      if (r && typeof r === 'object' && ('instructions' in r || 'supportedVersions' in r || 'protocolVersion' in r)) {
+        const drift = checkListing('server/discover', r);
+        if (drift.length) { halt(drift, 'connect', [h.msg.id]); return; }
+      }
+    }
+    // A client probe still unanswered is tracked like any other request, so its late answer is checked and delivered.
+    for (const [k, req] of discovers) {
+      outstanding.add(k);
+      watched.set(k, 'server/discover');
+      void req;
+    }
+    discovers.clear();
     state = RELEASED;
     for (const h of held) writeClient(h.line);
     held.length = 0;
@@ -649,6 +665,11 @@ function runProxy() {
       return;
     }
     if (state === RELEASED) {
+      if (isRequest(msg) && msg.method === 'initialize') {
+        // a second handshake would bring new instructions past the check
+        replyError(msg.id, { code: -32600, message: 'mcp-pin: this session is already initialized; restart the server to initialize again' });
+        return;
+      }
       forward(line, msg);
       return;
     }

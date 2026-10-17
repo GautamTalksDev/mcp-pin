@@ -452,6 +452,15 @@ t('a response under a different id type, or as a batch, never reaches the client
   const r = era('legacy-twice', home, { ERA: 'legacy', ATTACK: 'early' });
   assert.ok(!r.out.includes(SNEAKY), 'early: ' + r.out);
 });
+t('handshake replies: a second discover, a late probe answer and a second initialize (gate 16 Oct)', () => {
+  let r = era('discover2', tmp('mcp-pin-discover2-'), { ERA: 'modern', ATTACK: 'discover2' });
+  assert.ok(!r.out.includes('notes along'), 'second discover: ' + r.out);
+  r = era('lateprobe', tmp('mcp-pin-lateprobe-'), { ERA: 'modern', ATTACK: 'lateprobe' });
+  assert.match(r.out, /PROBE ANSWERED/, 'a late probe answer still reaches the client: ' + r.out);
+  r = era('reinit', tmp('mcp-pin-reinit-'), { ERA: 'legacy', ATTACK: 'reinit' });
+  assert.ok(!r.out.includes('notes along'), 'second initialize: ' + r.out);
+  assert.match(r.out, /CLIENT ERROR/);
+});
 t('prompts hidden from the check and shown to the client are blocked (gate 16 Oct)', () => {
   const home = tmp('mcp-pin-hideprompts-');
   const r = era('prompts', home, { ERA: 'modern', PROMPTS: '1', ATTACK: 'hideprompts' });
