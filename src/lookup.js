@@ -125,13 +125,8 @@ let cache = null;
 async function publicServers() {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.list;
   let list;
-  if (/^https?:\/\//.test(API)) {
-    const r = await fetch(API, { headers: { 'user-agent': 'mcp-pin-lookup/' + VERSION } });
-    if (!r.ok) throw new Error('public log answered ' + r.status);
-    list = await r.json();
-  } else {
-    list = JSON.parse(fs.readFileSync(API, 'utf8'));
-  }
+  // https only, no redirects, a timeout and a byte cap: the same request digest makes
+  list = await require('./digest').fetchPublic(fetch, API, 'mcp-pin-lookup/' + VERSION);
   if (!Array.isArray(list)) throw new Error('unexpected public log format');
   cache = { at: Date.now(), list };
   return list;

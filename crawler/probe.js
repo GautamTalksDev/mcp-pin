@@ -65,6 +65,8 @@ function probeStdio(install, { timeoutMs = 45000, env = {} } = {}) {
         // Deliberately minimal. The child is untrusted code; it gets no tokens,
         // no cloud credentials, and no access to the operator's environment.
         env: childEnv,
+        // its own process group, so anything it starts in the background is killed with it
+        detached: process.platform !== 'win32',
       });
     } catch (e) {
       return resolve({ ok: false, error: 'spawn: ' + e.message });
@@ -77,6 +79,7 @@ function probeStdio(install, { timeoutMs = 45000, env = {} } = {}) {
     const finish = (r) => {
       if (done) return;
       done = true;
+      try { if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGKILL'); } catch {}
       try { child.kill('SIGKILL'); } catch {}
       resolve(r);
     };

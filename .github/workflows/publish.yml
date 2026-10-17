@@ -19,6 +19,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Only a commit that is on main is published
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20'
@@ -41,6 +44,8 @@ jobs:
           base=https://github.com/modelcontextprotocol/registry/releases/download/v1.8.1
           curl -fsSLO "$base/mcp-publisher_linux_amd64.tar.gz"
           curl -fsSLO "$base/registry_1.8.1_checksums.txt"
+          # the expected hash is pinned here, not only read from the same release as the binary
+          echo "a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc  mcp-publisher_linux_amd64.tar.gz" | sha256sum -c -
           grep ' mcp-publisher_linux_amd64.tar.gz$' registry_1.8.1_checksums.txt | sha256sum -c -
           tar xzf mcp-publisher_linux_amd64.tar.gz mcp-publisher
       - name: Publish server.json to the MCP Registry

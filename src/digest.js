@@ -29,10 +29,12 @@ const name = (s, n = 48) => {
 };
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
 
-async function fetchPublic(fetchImpl, api) {
-  if (/^http:\/\//i.test(api)) throw new Error('MCP_PIN_API must be https');
-  if (!/^https:\/\//i.test(api)) return JSON.parse(fs.readFileSync(api, 'utf8'));
-  const r = await fetchImpl(api, { headers: { 'user-agent': 'mcp-pin-digest/' + VERSION }, redirect: 'error', signal: AbortSignal.timeout(15000) });
+async function fetchPublic(fetchImpl, api, ua = 'mcp-pin-digest/' + VERSION) {
+  // cleartext only to this machine (local testing)
+  const local = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//i.test(api);
+  if (/^http:\/\//i.test(api) && !local) throw new Error('MCP_PIN_API must be https');
+  if (!/^https:\/\//i.test(api) && !local) return JSON.parse(fs.readFileSync(api, 'utf8'));
+  const r = await fetchImpl(api, { headers: { 'user-agent': ua }, redirect: 'error', signal: AbortSignal.timeout(15000) });
   if (!r.ok) throw new Error('the public log answered ' + r.status);
   const len = Number(r.headers && r.headers.get ? r.headers.get('content-length') : 0);
   if (len > MAX_BODY) throw new Error('the public summary is too large');
@@ -167,4 +169,4 @@ async function digest({ days = 7, offline = false, lock = null, now = new Date()
   return out.join('\n') + '\n';
 }
 
-module.exports = { digest };
+module.exports = { digest, fetchPublic };

@@ -97,12 +97,11 @@ function ensure() {
   migrateLegacyPins();
 }
 
+// The id joins the command line with spaces, so ["a b"] and ["a","b"] share an id (and a pin). That fails closed: a
+// different server behind the same id shows as a change and is blocked. Changing the id would break every committed
+// mcp-pin.lock, so it stays (gate 16 Oct 2026).
 function serverId(command, args) {
-  const parts = [command].concat(args || []).map(String);
-  // The plain join is kept for existing pins. When any part holds whitespace the join is ambiguous ("a b" vs "a","b"),
-  // so those command lines are hashed as a JSON list instead (gate 16 Oct; such a server is asked to be approved again).
-  if (parts.some((p) => /\s/.test(p))) return sha256('v2:' + JSON.stringify(parts)).slice(0, 16);
-  return sha256(parts.join(' ')).slice(0, 16);
+  return sha256([command].concat(args || []).join(' ')).slice(0, 16);
 }
 
 function readPins() {

@@ -210,7 +210,6 @@ function backupAndWrite(file, newText, backupDir) {
   const target = fs.realpathSync(file);
   const mode = fs.statSync(target).mode & 0o777;
   fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
-  try { fs.chmodSync(path.dirname(backupDir), 0o700); } catch {}
   try { fs.chmodSync(backupDir, 0o700); } catch {}
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   // Two clients use the same file name (mcp.json): the full path's hash keeps their backups apart.
@@ -219,9 +218,14 @@ function backupAndWrite(file, newText, backupDir) {
   fs.copyFileSync(target, backup, fs.constants.COPYFILE_EXCL);
   try { fs.chmodSync(backup, 0o600); } catch {}
   const tmp = target + '.mcp-pin.' + process.pid + '.tmp';
-  fs.writeFileSync(tmp, newText, { mode, flag: 'wx' });
-  try { fs.chmodSync(tmp, mode); } catch {}
-  fs.renameSync(tmp, target);
+  try {
+    fs.writeFileSync(tmp, newText, { mode, flag: 'wx' });
+    try { fs.chmodSync(tmp, mode); } catch {}
+    fs.renameSync(tmp, target);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch {}
+    throw e;
+  }
   return backup;
 }
 

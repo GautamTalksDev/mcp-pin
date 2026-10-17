@@ -194,9 +194,17 @@ function writeLock(file, servers) {
     about: 'Written by mcp-pin lock. These are the MCP tool definitions this project approved. Review changes to this file like a dependency update.',
     servers,
   };
-  const tmp = file + '.' + process.pid + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + '\n');
-  fs.renameSync(tmp, file);
+  // write through a link, keep the file's mode, never leave a temp file behind
+  let target = file, mode = 0o644;
+  try { target = fs.realpathSync(file); mode = fs.statSync(target).mode & 0o777; } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const tmp = target + '.' + process.pid + '.tmp';
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + '\n', { mode, flag: 'wx' });
+    fs.renameSync(tmp, target);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch {}
+    throw e;
+  }
 }
 
 module.exports = { packageRecord, sameContents, lockedRun, probeDefinitions, expand, serversFrom, toEntry, asPin, readLock, findEntry, writeLock };
