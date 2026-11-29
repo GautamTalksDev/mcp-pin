@@ -53,3 +53,4 @@
 {"ran_at":"2026-11-26T17:07:09.600Z","duration_s":1552,"candidates":600,"probed_ok":227,"failed":373,"newly_recorded":0,"changed":15,"log_size":1622}
 {"ran_at":"2026-11-27T16:55:51.674Z","duration_s":1748,"candidates":600,"probed_ok":232,"failed":368,"newly_recorded":1,"changed":12,"log_size":1635}
 {"ran_at":"2026-11-28T15:53:39.087Z","duration_s":2060,"candidates":600,"probed_ok":235,"failed":365,"newly_recorded":0,"changed":13,"log_size":1648}
+{"ran_at":"2026-11-29T15:46:50.016Z","duration_s":1520,"candidates":600,"probed_ok":237,"failed":363,"newly_recorded":2,"changed":22,"log_size":1672}
