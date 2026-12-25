@@ -1,7 +1,7 @@
 {
-  "tree_size": 2193,
-  "root_hash": "f0148f13975713baa4b94b487798258c3bb892fcaaff3f546e20a1497f871d24",
-  "signed_at": "2026-12-24T14:11:11.486Z",
-  "signature": "ap0+zOVJIb3ykT1zTbik3iFqQBvVGiWRNAzirIuRcIZuA8Oxl2NGXaOlrwui8VSs+wcL+Mzo99RPSwB5DrYkBg==",
+  "tree_size": 2207,
+  "root_hash": "2b6a3dc1d1459a2e185ec9375bde62ce36986385f26e91f3809f9dda764ae1f7",
+  "signed_at": "2026-12-25T13:59:48.119Z",
+  "signature": "uCs2/tRyPfA38VxOhTjF3JNmkAhjNnsgo8pKTqCjJeYBKEGT/wvua6XUadpsg8yZCjTiXHS058Ws2+K+3HXABg==",
   "public_key": "MCowBQYDK2VwAyEAzEEgtVWLHvqHZ/K3X3NfuV1LxWyyW2y2CVvLrxFPfnM="
 }
