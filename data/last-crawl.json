@@ -1,12 +1,12 @@
 {
-  "ran_at": "2026-12-25T13:58:59.713Z",
-  "duration_s": 1960,
+  "ran_at": "2026-12-26T13:12:09.265Z",
+  "duration_s": 1665,
   "candidates": 600,
-  "probed_ok": 230,
-  "failed": 370,
+  "probed_ok": 229,
+  "failed": 371,
   "newly_recorded": 0,
-  "changed": 14,
-  "log_size": 2207,
+  "changed": 21,
+  "log_size": 2228,
   "log_verified": true,
-  "log_signed_at": "2026-12-25T13:59:48.119Z"
+  "log_signed_at": "2026-12-26T13:12:59.104Z"
 }
