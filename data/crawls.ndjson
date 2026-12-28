@@ -81,3 +81,4 @@
 {"ran_at":"2026-12-25T13:58:59.713Z","duration_s":1960,"candidates":600,"probed_ok":230,"failed":370,"newly_recorded":0,"changed":14,"log_size":2207}
 {"ran_at":"2026-12-26T13:12:09.265Z","duration_s":1665,"candidates":600,"probed_ok":229,"failed":371,"newly_recorded":0,"changed":21,"log_size":2228}
 {"ran_at":"2026-12-27T13:28:25.738Z","duration_s":1944,"candidates":600,"probed_ok":225,"failed":375,"newly_recorded":1,"changed":8,"log_size":2237}
+{"ran_at":"2026-12-28T16:38:42.596Z","duration_s":2268,"candidates":600,"probed_ok":227,"failed":373,"newly_recorded":3,"changed":15,"log_size":2255}
